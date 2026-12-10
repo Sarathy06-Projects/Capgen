@@ -9,6 +9,7 @@ import {
   Oswald,
 } from "next/font/google";
 import "./globals.css";
+import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
 import { GoogleAnalytics } from "@/components/seo/analytics";
 import { SITE_URL, SITE_NAME } from "@/lib/seo";
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col bg-zinc-50 text-zinc-900">
         <Providers>{children}</Providers>
         <GoogleAnalytics />
+        <Analytics />
       </body>
     </html>
   );
