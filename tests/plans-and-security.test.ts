@@ -15,6 +15,7 @@ describe("SaaS Plan Entitlements", () => {
 
     expect(canExportResolution("PRO", "1080p")).toBe(true);
     expect(canExportResolution("PRO", "original")).toBe(true);
+    expect(getPlanEntitlements("FREE").monthlyTranscriptionMinutes).toBe(1);
     expect(getPlanEntitlements("FREE").watermarkRequired).toBe(true);
     expect(getPlanEntitlements("PRO").watermarkRequired).toBe(false);
   });

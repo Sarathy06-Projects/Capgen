@@ -82,7 +82,7 @@ export default function VttSubtitleGeneratorPage() {
         {
           href: "/free-caption-generator",
           label: "Free Caption Generator",
-          description: "Try CapGen free with 15 transcription minutes/month.",
+          description: "Try CapGen free with 1 transcription minute/month.",
         },
       ]}
     />

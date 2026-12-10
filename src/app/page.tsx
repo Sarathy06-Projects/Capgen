@@ -184,7 +184,7 @@ export default function HomePage() {
             {
               href: "/free-caption-generator",
               title: "Free Caption Generator",
-              desc: "Start with 15 transcription minutes/month, 6 starter styles, and instant SRT/VTT/ASS exports.",
+              desc: "Start with 1 transcription minute/month, 6 starter styles, and instant SRT/VTT/ASS exports.",
             },
             {
               href: "/ai-subtitle-generator",

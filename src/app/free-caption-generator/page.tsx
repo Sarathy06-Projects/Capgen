@@ -17,13 +17,13 @@ export default function FreeCaptionGeneratorPage() {
       h1="Free Caption Generator for Video Creators"
       intro="Create synchronized video captions online without installing desktop editing software. Upload an MP4, MOV, or WebM clip, generate word-level AI captions via Deepgram, customize from 6 free starter styles, and export."
       schemaName="CapGen Free Caption Generator"
-      schemaDescription="Free online video caption generator with 15 monthly transcription minutes, 5 MP4 exports up to 720p, and SRT/VTT/ASS subtitle downloads."
+      schemaDescription="Free online video caption generator with 1 monthly transcription minute, 5 MP4 exports up to 720p, and SRT/VTT/ASS subtitle downloads."
       workflowTitle="How to Generate Video Captions for Free"
       workflowSteps={[
         {
           title: "Upload your video",
           detail:
-            "Drag and drop MP4, MOV, or WebM files up to 250 MB (and up to 3 minutes on the Starter plan) using encrypted direct object-storage uploads.",
+            "Drag and drop MP4, MOV, or WebM files up to 250 MB (up to 60 seconds on the Starter plan) using encrypted direct object-storage uploads.",
         },
         {
           title: "Edit transcript & choose a style",
@@ -38,7 +38,7 @@ export default function FreeCaptionGeneratorPage() {
       ]}
       highlightsTitle="What's Included in the Free Starter Plan"
       highlights={[
-        "15 AI transcription minutes per month",
+        "1 AI transcription minute per month",
         "Up to 5 MP4 video exports per month (720p HD)",
         "6 starter caption presets (Classic, Minimal White, Bold Creator, Karaoke Highlight, Word Pop, Boxed Captions)",
         "Full word-level and timestamp editing in the studio timeline",
@@ -51,7 +51,7 @@ export default function FreeCaptionGeneratorPage() {
         {
           question: "Is the Free Caption Generator really free?",
           answer:
-            "Yes. The Starter plan is $0/month and includes 15 transcription minutes, 5 MP4 exports up to 720p (with a subtle watermark), and SRT/VTT/ASS subtitle downloads.",
+            "Yes. The Starter plan is $0/month and includes 1 transcription minute per month, 5 MP4 exports up to 720p (with a subtle watermark), and SRT/VTT/ASS subtitle downloads.",
         },
         {
           question: "What video formats are supported?",
