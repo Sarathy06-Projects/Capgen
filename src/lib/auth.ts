@@ -66,6 +66,8 @@ const providers = [
 ];
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  trustHost: true,
+  secret: process.env.AUTH_SECRET || process.env.NEON_AUTH_COOKIE_SECRET,
   adapter: PrismaAdapter(prisma),
   session: {
     strategy: "jwt",
