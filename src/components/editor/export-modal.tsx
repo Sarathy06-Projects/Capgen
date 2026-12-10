@@ -10,7 +10,13 @@ import {
   AlertCircle,
   RotateCcw,
   Ban,
+  Cpu,
 } from "lucide-react";
+import type {
+  CaptionGroupData,
+  CaptionStyleConfig,
+} from "@/lib/caption-engine";
+import { renderVideoInBrowser } from "@/lib/browser-render";
 
 interface RenderJobItem {
   id: string;
@@ -33,6 +39,12 @@ interface ExportItem {
 interface ExportModalProps {
   projectId: string;
   projectTitle: string;
+  videoUrl: string | null;
+  groups: CaptionGroupData[];
+  config: CaptionStyleConfig;
+  width: number;
+  height: number;
+  includeWatermark: boolean;
   renderJobs: RenderJobItem[];
   exports: ExportItem[];
   onClose: () => void;
@@ -42,6 +54,12 @@ interface ExportModalProps {
 export function ExportModal({
   projectId,
   projectTitle,
+  videoUrl,
+  groups,
+  config,
+  width,
+  height,
+  includeWatermark,
   renderJobs,
   exports,
   onClose,
@@ -52,6 +70,9 @@ export function ExportModal({
     "balanced"
   );
   const [submitting, setSubmitting] = useState(false);
+  const [browserRendering, setBrowserRendering] = useState(false);
+  const [browserProgress, setBrowserProgress] = useState(0);
+  const [browserStatus, setBrowserStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const activeJob = renderJobs.find(
@@ -60,6 +81,45 @@ export function ExportModal({
   const latestFailedJob = !activeJob
     ? renderJobs.find((j) => j.status === "failed")
     : undefined;
+
+  async function handleBrowserRender() {
+    if (!videoUrl) {
+      setError("Source video URL is unavailable.");
+      return;
+    }
+    setError(null);
+    setBrowserRendering(true);
+    setBrowserProgress(0);
+    setBrowserStatus("Starting browser FFmpeg.wasm...");
+    try {
+      const blob = await renderVideoInBrowser({
+        videoUrl,
+        groups,
+        config,
+        width,
+        height,
+        resolution,
+        qualityPreset,
+        includeWatermark,
+        onProgress: setBrowserProgress,
+        onStatus: setBrowserStatus,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = projectTitle.replace(/[^a-zA-Z0-9_-]/g, "_");
+      a.href = url;
+      a.download = `${safeName}_${resolution}_captioned.mp4`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setBrowserStatus("Downloaded captioned MP4.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Browser FFmpeg rendering failed."
+      );
+    } finally {
+      setBrowserRendering(false);
+    }
+  }
 
   async function handleStartVideoExport() {
     setError(null);
@@ -211,6 +271,23 @@ export function ExportModal({
               </div>
             </div>
 
+            {browserRendering && (
+              <div className="rounded-lg bg-emerald-50/70 border border-emerald-200 p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs font-medium text-emerald-900">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {browserStatus || "Rendering in browser..."} ({browserProgress}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-emerald-200 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 transition-all duration-200"
+                    style={{ width: `${browserProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             {activeJob ? (
               <div className="rounded-lg bg-indigo-50/70 border border-indigo-200 p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs font-medium text-indigo-900">
@@ -237,7 +314,7 @@ export function ExportModal({
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 {latestFailedJob && (
                   <button
                     type="button"
@@ -248,15 +325,30 @@ export function ExportModal({
                     Retry Failed Render
                   </button>
                 )}
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleStartVideoExport}
-                  className="ml-auto inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
-                >
-                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Render &amp; Export MP4
-                </button>
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={browserRendering || !videoUrl}
+                    onClick={handleBrowserRender}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {browserRendering ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Cpu className="h-3.5 w-3.5" />
+                    )}
+                    Render in Browser (Instant)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting || browserRendering}
+                    onClick={handleStartVideoExport}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-50 cursor-pointer"
+                  >
+                    {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Queue Cloud Worker
+                  </button>
+                </div>
               </div>
             )}
           </div>

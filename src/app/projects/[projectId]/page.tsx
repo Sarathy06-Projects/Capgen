@@ -621,6 +621,12 @@ export default function ProjectEditorPage({
         <ExportModal
           projectId={project.id}
           projectTitle={title}
+          videoUrl={project.videoUrl}
+          groups={groups}
+          config={config}
+          width={project.width ?? 1080}
+          height={project.height ?? 1920}
+          includeWatermark={(session?.user?.planTier ?? "FREE") === "FREE"}
           renderJobs={project.renderJobs}
           exports={project.exports}
           onClose={() => setShowExport(false)}
