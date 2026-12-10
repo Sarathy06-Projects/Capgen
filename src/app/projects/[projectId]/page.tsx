@@ -99,6 +99,13 @@ export default function ProjectEditorPage({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [playing, setPlaying] = useState(false);
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
+  const [videoBuffering, setVideoBuffering] = useState(true);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [detectedDims, setDetectedDims] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [playbackRate, setPlaybackRate] = useState(1);
@@ -131,6 +138,7 @@ export default function ProjectEditorPage({
       const data = await res.json();
       const p: ProjectDetail = data.project;
       setProject(p);
+      setVideoSrc((prev) => prev ?? p.videoUrl);
 
       if (!hasLoadedRef.current) {
         setTitle(p.title);
@@ -310,14 +318,16 @@ export default function ProjectEditorPage({
     setCurrentTime(time);
   }
 
-  function togglePlay() {
+  async function togglePlay() {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
-      videoRef.current.play();
-      setPlaying(true);
+      try {
+        await videoRef.current.play();
+      } catch {
+        setPlaying(false);
+      }
     } else {
       videoRef.current.pause();
-      setPlaying(false);
     }
   }
 
@@ -496,22 +506,89 @@ export default function ProjectEditorPage({
             ref={stageRef}
             className={`relative bg-black rounded-lg overflow-hidden shadow-md flex items-center justify-center ${aspectClass}`}
           >
-            {project.videoUrl ? (
-              <video
-                ref={videoRef}
-                src={project.videoUrl}
-                playsInline
-                onLoadedMetadata={(e) =>
-                  setDuration(e.currentTarget.duration || project.duration || 0)
-                }
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-                onEnded={() => setPlaying(false)}
-                onClick={togglePlay}
-                className="w-full h-full object-contain cursor-pointer"
-              />
+            {videoSrc ? (
+              <>
+                <video
+                  ref={videoRef}
+                  src={videoSrc}
+                  preload="auto"
+                  playsInline
+                  onLoadStart={() => {
+                    setVideoBuffering(true);
+                    setVideoError(null);
+                  }}
+                  onLoadedMetadata={(e) => {
+                    setDuration(
+                      e.currentTarget.duration || project.duration || 0
+                    );
+                    if (
+                      e.currentTarget.videoWidth > 0 &&
+                      e.currentTarget.videoHeight > 0
+                    ) {
+                      setDetectedDims({
+                        width: e.currentTarget.videoWidth,
+                        height: e.currentTarget.videoHeight,
+                      });
+                    }
+                  }}
+                  onCanPlay={() => setVideoBuffering(false)}
+                  onWaiting={() => setVideoBuffering(true)}
+                  onStalled={() => setVideoBuffering(true)}
+                  onPlaying={() => {
+                    setVideoBuffering(false);
+                    setPlaying(true);
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onTimeUpdate={(e) =>
+                    setCurrentTime(e.currentTarget.currentTime)
+                  }
+                  onEnded={() => setPlaying(false)}
+                  onError={() => {
+                    setVideoBuffering(false);
+                    setPlaying(false);
+                    setVideoError(
+                      "Video stream could not be loaded. Click reload to fetch a fresh signed URL."
+                    );
+                  }}
+                  onClick={togglePlay}
+                  className="w-full h-full object-contain cursor-pointer"
+                />
+
+                {videoBuffering && !videoError && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40 text-white text-xs gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Buffering video...</span>
+                  </div>
+                )}
+
+                {videoError && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 text-white p-4 text-center gap-3">
+                    <p className="text-xs text-zinc-200 max-w-xs">
+                      {videoError}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setVideoError(null);
+                        setVideoBuffering(true);
+                        const res = await fetch(`/api/projects/${projectId}`);
+                        if (res.ok) {
+                          const d = await res.json();
+                          setVideoSrc(d.project?.videoUrl ?? null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Reload Video
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="text-xs text-zinc-400 p-8 text-center">
-                Video preview unavailable (check R2 configuration).
+                Video preview unavailable (check object storage configuration).
               </div>
             )}
 
@@ -624,8 +701,8 @@ export default function ProjectEditorPage({
           videoUrl={project.videoUrl}
           groups={groups}
           config={config}
-          width={project.width ?? 1080}
-          height={project.height ?? 1920}
+          width={project.width ?? detectedDims?.width ?? 1080}
+          height={project.height ?? detectedDims?.height ?? 1920}
           includeWatermark={(session?.user?.planTier ?? "FREE") === "FREE"}
           renderJobs={project.renderJobs}
           exports={project.exports}
