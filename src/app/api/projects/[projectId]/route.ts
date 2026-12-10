@@ -5,6 +5,7 @@ import { requireSessionUser } from "@/lib/auth";
 import { createSignedDownloadUrl, deleteR2Object, isR2Configured } from "@/lib/r2";
 import { adjustStorageUsage } from "@/lib/entitlements";
 import { serializeProject, bigIntToNumber } from "@/lib/serialization";
+import { runInstantTranscription } from "@/lib/instant-transcribe";
 
 const patchProjectSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -44,6 +45,17 @@ export async function GET(
   }
 
   const { projectId } = await context.params;
+
+  // If a transcription job is sitting in `pending` (e.g. queued before instant mode or retried),
+  // process it immediately via Deepgram URL transcription.
+  const pendingTx = await prisma.transcriptionJob.findFirst({
+    where: { projectId, userId: user.id, status: "pending" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (pendingTx) {
+    await runInstantTranscription(projectId, pendingTx.id);
+  }
+
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: user.id },
     include: {
@@ -238,6 +250,17 @@ export async function DELETE(
   }
 
   const { projectId } = await context.params;
+
+  // If a transcription job is sitting in `pending` (e.g. queued before instant mode or retried),
+  // process it immediately via Deepgram URL transcription.
+  const pendingTx = await prisma.transcriptionJob.findFirst({
+    where: { projectId, userId: user.id, status: "pending" },
+    orderBy: { createdAt: "asc" },
+  });
+  if (pendingTx) {
+    await runInstantTranscription(projectId, pendingTx.id);
+  }
+
   const project = await prisma.project.findFirst({
     where: { id: projectId, userId: user.id },
     include: {

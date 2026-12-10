@@ -4,6 +4,7 @@ import { requireSessionUser } from "@/lib/auth";
 import { headR2Object, isR2Configured } from "@/lib/r2";
 import { adjustStorageUsage } from "@/lib/entitlements";
 import { serializeProject } from "@/lib/serialization";
+import { runInstantTranscription } from "@/lib/instant-transcribe";
 
 export async function POST(
   _req: Request,
@@ -94,18 +95,16 @@ export async function POST(
 
   await adjustStorageUsage(user.id, actualSize);
 
-  // Optional push wakeup to worker if WORKER_WEBHOOK_URL is configured
-  if (process.env.WORKER_WEBHOOK_URL && process.env.WORKER_AUTH_SECRET) {
-    fetch(`${process.env.WORKER_WEBHOOK_URL}/wakeup`, {
-      method: "POST",
-      headers: {
-        "x-worker-secret": process.env.WORKER_AUTH_SECRET,
-      },
-    }).catch(() => {});
-  }
+  // Run instant Deepgram URL transcription directly so captions are ready in seconds
+  // even when the external FFmpeg worker container is not running.
+  const instantResult = await runInstantTranscription(projectId, result.job.id);
+  const refreshedProject = await prisma.project.findUnique({
+    where: { id: projectId },
+  });
 
   return NextResponse.json({
-    project: serializeProject(result.updatedProject),
+    project: serializeProject(refreshedProject ?? result.updatedProject),
     job: result.job,
+    instantResult,
   });
 }
