@@ -1,0 +1,389 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  AGENCY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  TRIALING
+}
+
+enum ProjectStatus {
+  pending
+  uploading
+  uploaded
+  extracting_audio
+  transcribing
+  generating_captions
+  ready_for_editing
+  rendering
+  completed
+  failed
+  cancelled
+}
+
+enum MediaAssetType {
+  ORIGINAL_VIDEO
+  EXTRACTED_AUDIO
+  THUMBNAIL
+  EXPORTED_VIDEO
+}
+
+enum TranscriptSource {
+  ORIGINAL
+  EDITED
+}
+
+enum JobStatus {
+  pending
+  running
+  completed
+  failed
+  cancelled
+}
+
+enum ExportFormat {
+  MP4
+  SRT
+  VTT
+  ASS
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          UserRole  @default(USER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts          Account[]
+  sessions          Session[]
+  subscription      Subscription?
+  projects          Project[]
+  transcriptionJobs TranscriptionJob[]
+  renderJobs        RenderJob[]
+  exports           ExportRecord[]
+  usageRecords      UsageRecord[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Subscription {
+  id                     String             @id @default(cuid())
+  userId                 String             @unique
+  planTier               PlanTier           @default(FREE)
+  status                 SubscriptionStatus @default(ACTIVE)
+  provider               String             @default("internal")
+  providerCustomerId     String?
+  providerSubscriptionId String?
+  currentPeriodStart     DateTime           @default(now())
+  currentPeriodEnd       DateTime
+  cancelAtPeriodEnd      Boolean            @default(false)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([planTier])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model Project {
+  id                 String        @id @default(cuid())
+  userId             String
+  title              String
+  status             ProjectStatus @default(pending)
+  language           String        @default("en")
+  detectedLanguage   String?
+  autoDetectLanguage Boolean       @default(true)
+  duration           Float?
+  width              Int?
+  height             Int?
+  fps                Float?
+  aspectRatio        String?
+  hasAudio           Boolean       @default(true)
+  fileSize           BigInt?
+  videoCodec         String?
+  originalVideoKey   String?
+  thumbnailKey       String?
+  audioKey           String?
+  activePresetId     String?
+  errorMessage       String?       @db.Text
+  version            Int           @default(1)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  mediaAssets          MediaAsset[]
+  transcriptionJobs    TranscriptionJob[]
+  transcriptionWords   TranscriptionWord[]
+  captionGroups        CaptionGroup[]
+  captionConfiguration CaptionConfiguration?
+  renderJobs           RenderJob[]
+  exports              ExportRecord[]
+  revisions            ProjectRevision[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([userId, status])
+  @@map("projects")
+}
+
+model MediaAsset {
+  id           String         @id @default(cuid())
+  projectId    String
+  type         MediaAssetType
+  r2Key        String
+  mimeType     String
+  sizeBytes    BigInt
+  width        Int?
+  height       Int?
+  duration     Float?
+  metadataJson Json?
+  createdAt    DateTime       @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, type])
+  @@map("media_assets")
+}
+
+model TranscriptionJob {
+  id                String    @id @default(cuid())
+  projectId         String
+  userId            String
+  status            JobStatus @default(pending)
+  stage             String    @default("queued")
+  deepgramRequestId String?
+  language          String    @default("en")
+  detectedLanguage  String?
+  confidence        Float?
+  durationSeconds   Float?
+  attempts          Int       @default(0)
+  maxAttempts       Int       @default(3)
+  lockedAt          DateTime?
+  lockedBy          String?
+  errorMessage      String?   @db.Text
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([projectId])
+  @@index([userId])
+  @@map("transcription_jobs")
+}
+
+model TranscriptionWord {
+  id         String           @id @default(cuid())
+  projectId  String
+  source     TranscriptSource @default(ORIGINAL)
+  wordIndex  Int
+  word       String
+  start      Float
+  end        Float
+  confidence Float            @default(1.0)
+  speaker    Int?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, source, wordIndex])
+  @@map("transcription_words")
+}
+
+model CaptionGroup {
+  id         String   @id @default(cuid())
+  projectId  String
+  groupIndex Int
+  text       String   @db.Text
+  start      Float
+  end        Float
+  speaker    Int?
+  wordsJson  Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, groupIndex])
+  @@map("caption_groups")
+}
+
+model CaptionPreset {
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  name       String
+  category   String   @default("Creator")
+  isPro      Boolean  @default(false)
+  isSystem   Boolean  @default(true)
+  configJson Json
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  configurations CaptionConfiguration[]
+
+  @@map("caption_presets")
+}
+
+model CaptionConfiguration {
+  id         String   @id @default(cuid())
+  projectId  String   @unique
+  presetId   String?
+  configJson Json
+  updatedAt  DateTime @updatedAt
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  preset  CaptionPreset? @relation(fields: [presetId], references: [id], onDelete: SetNull)
+
+  @@map("caption_configurations")
+}
+
+model RenderJob {
+  id               String    @id @default(cuid())
+  projectId        String
+  userId           String
+  status           JobStatus @default(pending)
+  resolution       String    @default("1080p")
+  qualityPreset    String    @default("balanced")
+  includeWatermark Boolean   @default(false)
+  progress         Int       @default(0)
+  attempts         Int       @default(0)
+  maxAttempts      Int       @default(3)
+  lockedAt         DateTime?
+  lockedBy         String?
+  outputKey        String?
+  outputSizeBytes  BigInt?
+  errorMessage     String?   @db.Text
+  startedAt        DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exports ExportRecord[]
+
+  @@index([status, createdAt])
+  @@index([projectId])
+  @@index([userId])
+  @@map("render_jobs")
+}
+
+model ExportRecord {
+  id            String       @id @default(cuid())
+  projectId     String
+  renderJobId   String?
+  userId        String
+  format        ExportFormat
+  resolution    String?
+  r2Key         String?
+  sizeBytes     BigInt?
+  downloadCount Int          @default(0)
+  createdAt     DateTime     @default(now())
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  renderJob RenderJob? @relation(fields: [renderJobId], references: [id], onDelete: SetNull)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([userId])
+  @@map("exports")
+}
+
+model UsageRecord {
+  id                   String   @id @default(cuid())
+  userId               String
+  periodKey            String
+  transcriptionMinutes Float    @default(0)
+  exportsCount         Int      @default(0)
+  storageBytes         BigInt   @default(0)
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodKey])
+  @@index([periodKey])
+  @@map("usage_records")
+}
+
+model ProjectRevision {
+  id           String   @id @default(cuid())
+  projectId    String
+  version      Int
+  snapshotJson Json
+  createdAt    DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, version(sort: Desc)])
+  @@map("project_revisions")
+}
