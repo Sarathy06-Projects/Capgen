@@ -571,6 +571,14 @@ function startHealthServer() {
   });
 }
 
+process.on("unhandledRejection", (reason) => {
+  console.error("[worker] unhandledRejection (continuing):", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("[worker] uncaughtException (continuing):", err);
+});
+
 async function main() {
   await ensureDir(TEMP_ROOT);
   await recoverStaleLocks();
