@@ -9,7 +9,12 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1188.0",
-    "@prisma/client": "^6.19.0"
+    "@neondatabase/serverless": "^1.2.2",
+    "@prisma/adapter-neon": "^7.10.1",
+    "@prisma/client": "^6.19.0",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

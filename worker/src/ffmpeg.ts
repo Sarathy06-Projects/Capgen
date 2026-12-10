@@ -1,8 +1,12 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
+import ffmpegStatic from "ffmpeg-static";
+import ffprobeStatic from "ffprobe-static";
 
 const execFileAsync = promisify(execFile);
+const FFMPEG_BIN = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
+const FFPROBE_BIN = process.env.FFPROBE_PATH || ffprobeStatic?.path || "ffprobe";
 
 export interface MediaMetadata {
   duration: number;
@@ -44,7 +48,7 @@ function parseFrameRate(raw?: string): number {
 
 export async function probeMedia(filePath: string): Promise<MediaMetadata> {
   const { stdout } = await execFileAsync(
-    "ffprobe",
+    FFPROBE_BIN,
     [
       "-v",
       "quiet",
@@ -99,7 +103,7 @@ export async function extractThumbnail(
 ): Promise<void> {
   const seekTime = Math.min(1.5, Math.max(0.1, duration * 0.25));
   await execFileAsync(
-    "ffmpeg",
+    FFMPEG_BIN,
     [
       "-y",
       "-ss",
@@ -123,7 +127,7 @@ export async function extractNormalizedAudio(
   outputWavPath: string
 ): Promise<void> {
   await execFileAsync(
-    "ffmpeg",
+    FFMPEG_BIN,
     [
       "-y",
       "-i",
@@ -229,7 +233,7 @@ export async function renderCaptionedVideo(
   ];
 
   await new Promise<void>((resolve, reject) => {
-    const proc = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stderrLog = "";
     let lastReported = 0;
 

@@ -3,6 +3,9 @@ import path from "node:path";
 import http from "node:http";
 import os from "node:os";
 import { PrismaClient } from "@prisma/client";
+import { PrismaNeon } from "@prisma/adapter-neon";
+import { neonConfig } from "@neondatabase/serverless";
+import ws from "ws";
 import {
   probeMedia,
   extractThumbnail,
@@ -11,17 +14,22 @@ import {
 } from "./ffmpeg";
 import { transcribeAudioWithDeepgram } from "./deepgram";
 import { downloadFromR2, uploadToR2 } from "./r2";
-import {
-  groupWordsIntoCaptions,
-  generateAssSubtitle,
-  getDefaultCaptionConfig,
-  type CaptionGroupData,
-  type CaptionStyleConfig,
-} from "../../src/lib/caption-engine/index";
+import { groupWordsIntoCaptions } from "../../src/lib/caption-engine/grouper";
+import { generateAssSubtitle } from "../../src/lib/caption-engine/ass-generator";
+import { getDefaultCaptionConfig } from "../../src/lib/caption-engine/presets";
+import type {
+  CaptionGroupData,
+  CaptionStyleConfig,
+} from "../../src/lib/caption-engine/types";
 
-const prisma = new PrismaClient();
+neonConfig.webSocketConstructor = ws;
+const prisma = process.env.DATABASE_URL
+  ? new PrismaClient({
+      adapter: new PrismaNeon({ connectionString: process.env.DATABASE_URL }),
+    })
+  : new PrismaClient();
 const WORKER_ID = `worker-${os.hostname()}-${process.pid}`;
-const TEMP_ROOT = process.env.WORKER_TEMP_DIR || "/tmp/capgen-worker";
+const TEMP_ROOT = process.env.WORKER_TEMP_DIR || path.join(os.tmpdir(), "capgen-worker");
 const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS || 3000);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY || 2));
 
