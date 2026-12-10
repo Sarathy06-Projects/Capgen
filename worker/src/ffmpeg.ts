@@ -1,12 +1,21 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
-import ffmpegStatic from "ffmpeg-static";
-import ffprobeStatic from "ffprobe-static";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+let ffmpegStaticPath: string | undefined;
+let ffprobeStaticPath: string | undefined;
+try {
+  ffmpegStaticPath = require("ffmpeg-static");
+  ffprobeStaticPath = require("ffprobe-static")?.path;
+} catch {
+  // Fallback to system ffmpeg/ffprobe (e.g. inside Docker container)
+}
 
 const execFileAsync = promisify(execFile);
-const FFMPEG_BIN = process.env.FFMPEG_PATH || ffmpegStatic || "ffmpeg";
-const FFPROBE_BIN = process.env.FFPROBE_PATH || ffprobeStatic?.path || "ffprobe";
+const FFMPEG_BIN = process.env.FFMPEG_PATH || ffmpegStaticPath || "ffmpeg";
+const FFPROBE_BIN = process.env.FFPROBE_PATH || ffprobeStaticPath || "ffprobe";
 
 export interface MediaMetadata {
   duration: number;
