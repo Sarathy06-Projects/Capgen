@@ -5,6 +5,7 @@ export interface PlanEntitlements {
   name: string;
   description: string;
   monthlyPriceUsd: number;
+  monthlyPriceInrPaise: number;
   monthlyTranscriptionMinutes: number;
   monthlyExports: number;
   maxProjects: number;
@@ -27,6 +28,7 @@ export const PLAN_CATALOG: Record<PlanTier, PlanEntitlements> = {
     name: "Starter",
     description: "Try AI captions on short-form videos.",
     monthlyPriceUsd: 0,
+    monthlyPriceInrPaise: 0,
     monthlyTranscriptionMinutes: 1,
     monthlyExports: 5,
     maxProjects: 10,
@@ -51,6 +53,7 @@ export const PLAN_CATALOG: Record<PlanTier, PlanEntitlements> = {
     name: "Creator Pro",
     description: "For creators, podcasters, and growing channels.",
     monthlyPriceUsd: 24,
+    monthlyPriceInrPaise: 199900,
     monthlyTranscriptionMinutes: 180,
     monthlyExports: 60,
     maxProjects: 150,
@@ -75,6 +78,7 @@ export const PLAN_CATALOG: Record<PlanTier, PlanEntitlements> = {
     name: "Studio & Agency",
     description: "High-volume captioning for teams and agencies.",
     monthlyPriceUsd: 69,
+    monthlyPriceInrPaise: 579900,
     monthlyTranscriptionMinutes: 900,
     monthlyExports: 300,
     maxProjects: 1000,

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { AppShell } from "@/components/app-shell";
 import type { PlanEntitlements } from "@/lib/plans";
-import { Check, Loader2, AlertCircle, Sparkles } from "lucide-react";
+import { Check, Loader2, AlertCircle, Sparkles, CheckCircle2 } from "lucide-react";
 
 interface BillingSummary {
   tier: string;
@@ -19,8 +19,42 @@ interface BillingSummary {
   };
 }
 
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+    };
+  }
+}
+
+async function loadRazorpayCheckoutScript(): Promise<void> {
+  if (typeof window !== "undefined" && window.Razorpay) return;
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-razorpay-checkout="true"]'
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener(
+        "error",
+        () => reject(new Error("Failed to load Razorpay Checkout")),
+        { once: true }
+      );
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.dataset.razorpayCheckout = "true";
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error("Failed to load Razorpay Checkout."));
+    document.head.appendChild(script);
+  });
+}
+
 export default function BillingPage() {
-  const { status: authStatus } = useSession();
+  const { status: authStatus, update } = useSession();
   const router = useRouter();
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [plans, setPlans] = useState<PlanEntitlements[]>([]);
@@ -28,6 +62,7 @@ export default function BillingPage() {
   const [loading, setLoading] = useState(true);
   const [upgradingTier, setUpgradingTier] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (authStatus === "unauthenticated") router.replace("/login");
@@ -53,6 +88,7 @@ export default function BillingPage() {
 
   async function handleSelectPlan(planTier: string) {
     setError(null);
+    setSuccessMsg(null);
     setUpgradingTier(planTier);
     try {
       const res = await fetch("/api/billing", {
@@ -64,11 +100,74 @@ export default function BillingPage() {
       if (!res.ok) {
         throw new Error(data.error ?? "Could not change plan.");
       }
+
+      if (data.provider === "razorpay") {
+        await loadRazorpayCheckoutScript();
+        if (!window.Razorpay) {
+          throw new Error("Razorpay Checkout failed to initialize.");
+        }
+
+        const rzp = new window.Razorpay({
+          key: data.keyId,
+          name: "CapGen AI",
+          description: `${data.planName} Monthly Plan`,
+          ...(data.mode === "subscription"
+            ? { subscription_id: data.subscriptionId }
+            : {
+                order_id: data.orderId,
+                amount: data.amount,
+                currency: data.currency,
+              }),
+          prefill: data.prefill,
+          theme: { color: "#4F46E5" },
+          handler: async (response: {
+            razorpay_payment_id: string;
+            razorpay_order_id?: string;
+            razorpay_subscription_id?: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              const verifyRes = await fetch("/api/billing/razorpay/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(response),
+              });
+              const verifyData = await verifyRes.json();
+              if (!verifyRes.ok) {
+                throw new Error(
+                  verifyData.error ?? "Payment verification failed."
+                );
+              }
+              await update();
+              await loadBilling();
+              setSuccessMsg(`Upgraded to ${data.planName} successfully!`);
+            } catch (verifyErr) {
+              setError(
+                verifyErr instanceof Error
+                  ? verifyErr.message
+                  : "Payment verification failed."
+              );
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              setUpgradingTier(null);
+            },
+          },
+        });
+
+        rzp.open();
+        return;
+      }
+
       if (data.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
+
+      await update();
       await loadBilling();
+      setSuccessMsg("Plan updated.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upgrade failed.");
     } finally {
@@ -85,6 +184,13 @@ export default function BillingPage() {
         <p className="mt-1 text-sm text-zinc-600">
           Track monthly transcription minutes, exports, storage, and manage your plan.
         </p>
+
+        {successMsg && (
+          <div className="mt-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
 
         {error && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -114,7 +220,7 @@ export default function BillingPage() {
                       </span>
                     </h2>
                   </div>
-                  <span className="text-xs text-zinc-500">
+                  <span className="text-xs text-zinc-500 capitalize">
                     Payment Provider: <strong>{paymentProvider}</strong>
                   </span>
                 </div>
@@ -216,11 +322,16 @@ export default function BillingPage() {
                       <p className="mt-1 text-xs text-zinc-500">
                         {plan.description}
                       </p>
-                      <div className="mt-4 flex items-baseline gap-1">
+                      <div className="mt-4 flex items-baseline gap-1.5">
                         <span className="text-3xl font-semibold text-zinc-900">
                           ${plan.monthlyPriceUsd}
                         </span>
                         <span className="text-xs text-zinc-500">/ month</span>
+                        {plan.monthlyPriceInrPaise > 0 && (
+                          <span className="text-xs text-zinc-400">
+                            (₹{Math.round(plan.monthlyPriceInrPaise / 100)})
+                          </span>
+                        )}
                       </div>
 
                       <ul className="mt-5 space-y-2">
@@ -247,10 +358,12 @@ export default function BillingPage() {
                       }`}
                     >
                       {upgradingTier === plan.tier
-                        ? "Processing..."
+                        ? "Opening checkout..."
                         : isCurrent
                           ? "Current Plan"
-                          : `Switch to ${plan.name}`}
+                          : plan.tier === "FREE"
+                            ? "Downgrade to Starter"
+                            : `Upgrade to ${plan.name}`}
                     </button>
                   </div>
                 );
