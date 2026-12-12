@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
+import { BrandLogo } from "@/components/brand-logo";
 import {
-  Captions,
   LayoutDashboard,
   Upload,
   CreditCard,
@@ -32,15 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="sticky top-0 z-30 h-14 border-b border-zinc-200 bg-white/95 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
-            <Link
-              href="/dashboard"
-              className="flex items-center gap-2 font-semibold text-zinc-900 tracking-tight"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
-                <Captions className="h-4 w-4" />
-              </span>
-              <span>CapGen</span>
-            </Link>
+            <BrandLogo href="/dashboard" size="small" />
 
             <nav className="hidden md:flex items-center gap-1">
               {navItems.map((item) => {

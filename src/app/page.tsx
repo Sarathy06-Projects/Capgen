@@ -1,11 +1,11 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { Metadata } from "next";
 import {
   ArrowDownToLine,
   ArrowRight,
   AudioLines,
   Check,
-  Captions,
   FileVideo2,
   Languages,
   MessageSquareText,
@@ -186,8 +186,14 @@ export default function HomePage() {
             <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#111827] shadow-2xl shadow-black/30">
               <div className="flex items-center justify-between border-b border-white/10 px-4 py-3 sm:px-5">
                 <div className="flex items-center gap-2 text-sm font-medium text-slate-200">
-                  <Captions className="h-4 w-4 text-indigo-300" />
-                  CapGen Studio
+                  <Image
+                    src="/capgen-logo.png"
+                    alt="CapGen"
+                    width={1310}
+                    height={291}
+                    className="h-4 w-[72px] object-contain"
+                  />
+                  <span className="text-xs text-slate-400">Studio</span>
                 </div>
                 <span className="rounded-full bg-white/[0.07] px-2.5 py-1 text-[10px] uppercase tracking-wide text-slate-300">
                   Product preview · sample

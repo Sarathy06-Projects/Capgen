@@ -4,7 +4,13 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { Captions, Loader2, AlertCircle } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
+import {
+  AuthDivider,
+  AuthError,
+  AuthScreen,
+  GoogleSignInButton,
+} from "@/components/auth/auth-screen";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -27,7 +33,6 @@ export default function RegisterPage() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Failed to create account.");
-        setLoading(false);
         return;
       }
 
@@ -50,122 +55,84 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 flex flex-col justify-center py-12 px-4 sm:px-6">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <Link
-          href="/"
-          className="flex items-center justify-center gap-2 font-semibold text-xl text-zinc-900"
-        >
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <Captions className="h-5 w-5" />
-          </span>
-          <span>CapGen</span>
-        </Link>
-        <h1 className="mt-5 text-center text-2xl font-semibold tracking-tight text-zinc-900">
-          Create your account
-        </h1>
-        <p className="mt-1.5 text-center text-sm text-zinc-600">
-          Already have an account?{" "}
-          <Link
-            href="/login"
-            className="font-medium text-indigo-600 hover:text-indigo-700"
-          >
-            Sign in
-          </Link>
-        </p>
-      </div>
+    <AuthScreen
+      title="Create your account"
+      description="Set up your workspace and start turning video speech into editable captions."
+    >
+      <GoogleSignInButton
+        onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
+      />
+      <AuthDivider />
+      <AuthError message={error} />
 
-      <div className="mt-7 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white rounded-xl border border-zinc-200 p-6 sm:p-8 shadow-xs">
-          <button
-            type="button"
-            onClick={() => signIn("google", { callbackUrl: "/dashboard" })}
-            className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-sm font-medium text-zinc-800 hover:bg-zinc-50 transition-colors cursor-pointer"
-          >
-            Continue with Google
-          </button>
-
-          <div className="my-5 flex items-center gap-3">
-            <div className="h-px flex-1 bg-zinc-200" />
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">or</span>
-            <div className="h-px flex-1 bg-zinc-200" />
-          </div>
-
-          {error && (
-            <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleRegister} className="space-y-4">
-            <div>
-              <label
-                htmlFor="name"
-                className="block text-sm font-medium text-zinc-700 mb-1"
-              >
-                Full name
-              </label>
-              <input
-                id="name"
-                type="text"
-                required
-                minLength={2}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                placeholder="Alex Rivera"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-zinc-700 mb-1"
-              >
-                Email address
-              </label>
-              <input
-                id="email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                placeholder="you@studio.com"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-zinc-700 mb-1"
-              >
-                Password (8+ characters)
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm text-zinc-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                placeholder="••••••••"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Create Account
-            </button>
-          </form>
+      <form onSubmit={handleRegister} className="space-y-3.5">
+        <div>
+          <label htmlFor="name" className="mb-1.5 block text-xs font-medium text-slate-700">
+            Full name
+          </label>
+          <input
+            id="name"
+            type="text"
+            required
+            minLength={2}
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+            placeholder="Your name"
+          />
         </div>
-      </div>
-    </div>
+
+        <div>
+          <label htmlFor="email" className="mb-1.5 block text-xs font-medium text-slate-700">
+            Email address
+          </label>
+          <input
+            id="email"
+            type="email"
+            required
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+            placeholder="you@example.com"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-slate-700">
+            Password <span className="font-normal text-slate-400">· 8 characters minimum</span>
+          </label>
+          <input
+            id="password"
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-4 focus:ring-indigo-500/10"
+            placeholder="Create a password"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-600/15 transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:opacity-60"
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Create account
+          {!loading ? <ArrowRight className="h-4 w-4" /> : null}
+        </button>
+      </form>
+
+      <p className="mt-5 text-center text-sm text-slate-500">
+        Already have an account?{" "}
+        <Link href="/login" className="font-semibold text-indigo-700 hover:text-indigo-800">
+          Sign in
+        </Link>
+      </p>
+    </AuthScreen>
   );
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Captions } from "lucide-react";
 import { HomeHeaderActions } from "@/components/home-cta";
+import { BrandLogo } from "@/components/brand-logo";
 
 export function MarketingShell({ children }: { children: React.ReactNode }) {
   return (
@@ -8,15 +8,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
       <header className="border-b border-zinc-200 bg-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
-            <Link
-              href="/"
-              className="flex items-center gap-2 font-semibold text-lg"
-            >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
-                <Captions className="h-4 w-4" />
-              </span>
-              <span>CapGen</span>
-            </Link>
+            <BrandLogo />
 
             <nav
               aria-label="Primary tools"
@@ -58,10 +50,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
       <footer className="border-t border-zinc-200 bg-white py-12 text-sm text-zinc-600">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-2 sm:grid-cols-4 gap-8">
           <div>
-            <div className="flex items-center gap-2 font-semibold text-zinc-900 mb-3">
-              <Captions className="h-4 w-4 text-indigo-600" />
-              <span>CapGen</span>
-            </div>
+            <BrandLogo size="small" className="mb-3" />
             <p className="text-xs text-zinc-500 leading-relaxed">
               AI-powered video captioning, word-level speech transcription, and
               FFmpeg subtitle rendering.
