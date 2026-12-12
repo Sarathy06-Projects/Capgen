@@ -125,7 +125,7 @@ export function StyleSidebar({
           <>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                20+ Caption Presets
+                20 Caption Presets
               </span>
               <button
                 type="button"

@@ -26,6 +26,17 @@ describe("Caption Preset Library", () => {
     expect(CAPTION_PRESETS.length).toBeGreaterThanOrEqual(20);
     const slugs = new Set(CAPTION_PRESETS.map((p) => p.slug));
     expect(slugs.size).toBe(CAPTION_PRESETS.length);
+    const configs = new Set(CAPTION_PRESETS.map((p) => JSON.stringify(p.config)));
+    expect(configs.size).toBe(CAPTION_PRESETS.length);
+
+    for (const preset of CAPTION_PRESETS) {
+      expect(preset.config.presetId).toBe(preset.slug);
+      expect(preset.name.trim()).not.toBe("");
+      expect(preset.description.trim()).not.toBe("");
+      expect(preset.config.fontSize).toBeGreaterThan(0);
+      expect(preset.config.grouping.maxWords).toBeGreaterThan(0);
+      expect(preset.config.grouping.maxCharsPerLine).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -108,6 +119,29 @@ describe("ASS, SRT, and VTT Subtitle Generation", () => {
       expect(ass).toContain("PlayResY: 1920");
       expect(ass).toContain("Dialogue: 0,");
       expect(ass).toContain("CapGen.ai");
+    }
+  });
+
+  it("renders a dialogue event for every preset and maps preset styling into ASS", () => {
+    const groups = groupWordsIntoCaptions(SAMPLE_WORDS, {
+      config: CAPTION_PRESETS[0].config.grouping,
+      aspectRatio: "9:16",
+      videoDuration: 4,
+    });
+
+    for (const preset of CAPTION_PRESETS) {
+      const ass = generateAssSubtitle(groups, preset.config, {
+        playResX: 1080,
+        playResY: 1920,
+      });
+      expect(ass).toContain(`Style: Default,${preset.config.fontFamily},`);
+      expect(ass).toContain("Dialogue: 0,");
+      if (preset.config.animation === "karaoke") {
+        expect(ass).toContain("\\kf");
+      }
+      if (preset.config.animation === "word_highlight") {
+        expect(ass).toContain("\\t(");
+      }
     }
   });
 

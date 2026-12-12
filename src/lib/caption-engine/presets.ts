@@ -446,7 +446,7 @@ export const CAPTION_PRESETS: CaptionPresetDefinition[] = [
     slug: "dynamic-creator",
     name: "Dynamic Creator",
     category: "Creator",
-    description: "Fast-paced karaoke + pop hybrid built for retention.",
+    description: "Fast-paced word-by-word karaoke highlight built for retention.",
     isPro: true,
     config: makeConfig("dynamic-creator", {
       fontFamily: "Poppins",

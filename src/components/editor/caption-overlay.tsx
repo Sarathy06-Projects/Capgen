@@ -109,7 +109,10 @@ export function CaptionOverlay({
     pop_in: "capgen-pop-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both",
     bounce: "capgen-bounce 240ms cubic-bezier(0.22, 1, 0.36, 1) both",
     fade_in: "capgen-fade-in 180ms ease-out both",
-    fade_out: "capgen-fade-in 120ms ease-out both",
+    fade_out: `capgen-fade-out 200ms ease-in ${Math.max(
+      0,
+      (group.end - group.start) * 1000 - 200
+    )}ms both`,
     scale_up: "capgen-scale-up 180ms ease-out both",
     slide_up: "capgen-slide-up 180ms ease-out both",
     slide_down: "capgen-slide-down 180ms ease-out both",
@@ -174,13 +177,29 @@ export function CaptionOverlay({
             wordColor = config.highlightColor;
           }
 
+          const wordStyle: CSSProperties = {
+            color: wordColor,
+            transition: "color 60ms linear",
+            ...(config.animation === "karaoke" && isActive
+              ? {
+                  backgroundImage: `linear-gradient(to right, ${config.highlightColor} ${Math.max(
+                    0,
+                    Math.min(100, ((currentTime - w.start) / Math.max(0.01, w.end - w.start)) * 100)
+                  )}%, ${config.textColor} ${Math.max(
+                    0,
+                    Math.min(100, ((currentTime - w.start) / Math.max(0.01, w.end - w.start)) * 100)
+                  )}%)`,
+                  backgroundClip: "text",
+                  WebkitBackgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
+                }
+              : {}),
+          };
+
           return (
             <span
               key={idx}
-              style={{
-                color: wordColor,
-                transition: "color 60ms linear",
-              }}
+              style={wordStyle}
             >
               {w.word}
               {idx < words.length - 1 ? " " : ""}

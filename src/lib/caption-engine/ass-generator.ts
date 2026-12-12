@@ -223,15 +223,15 @@ export function generateAssSubtitle(
     0,
     Number((config.outlineWidth * scaleFactor).toFixed(2))
   );
+  const glow = Math.max(0, Number((config.glowIntensity * scaleFactor).toFixed(2)));
   const shadow = Math.max(
     0,
     Number(
-      ((config.shadowBlur > 0 || config.shadowOffsetY > 0
-        ? Math.max(1, config.shadowOffsetY)
+      ((config.shadowBlur > 0 || config.shadowOffsetY > 0 || glow > 0
+        ? Math.max(1, config.shadowOffsetY, glow)
         : 0) * scaleFactor).toFixed(2)
     )
   );
-
   const hasBox = config.backgroundMode !== "none" && config.backgroundOpacity > 0;
   const borderStyle = hasBox ? 3 : 1;
 
@@ -249,7 +249,11 @@ export function generateAssSubtitle(
     ? hexToAssColor(config.backgroundColor, config.backgroundOpacity)
     : hexToAssColor(config.outlineColor, 1);
   const backColor = hexToAssColor(
-    config.backgroundMode !== "none" ? config.backgroundColor : config.shadowColor,
+    config.backgroundMode !== "none"
+      ? config.backgroundColor
+      : glow > 0
+        ? config.glowColor
+        : config.shadowColor,
     config.backgroundMode !== "none" ? config.backgroundOpacity : 0.75
   );
 
@@ -261,7 +265,10 @@ export function generateAssSubtitle(
   );
   const marginV = Math.round(playResY * 0.08);
   const boxOutline = hasBox
-    ? Math.max(4, Math.round(config.backgroundPaddingY * scaleFactor))
+    ? Math.max(
+        4,
+        Math.round(Math.max(config.backgroundPaddingX, config.backgroundPaddingY) * scaleFactor)
+      )
     : outline;
 
   const header = [

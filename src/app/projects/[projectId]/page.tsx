@@ -261,6 +261,25 @@ export default function ProjectEditorPage({
 
   function handleConfigChange(next: CaptionStyleConfig) {
     setConfig(next);
+    const selectedPreset = next.presetId !== config.presetId;
+    const groupingChanged =
+      JSON.stringify(next.grouping) !== JSON.stringify(config.grouping);
+
+    if (selectedPreset && groupingChanged) {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      setSaveState("saving");
+      void handleRegroup(next.grouping).then((regroupedGroups) => {
+        if (regroupedGroups) {
+          scheduleAutosave(title, next, regroupedGroups);
+        } else {
+          scheduleAutosave(title, next, groups);
+        }
+      }).catch(() => {
+        scheduleAutosave(title, next, groups);
+      });
+      return;
+    }
+
     scheduleAutosave(title, next, groups);
   }
 
@@ -272,7 +291,7 @@ export default function ProjectEditorPage({
   async function handleRegroup(
     grouping: CaptionStyleConfig["grouping"],
     resetToOriginal = false
-  ) {
+  ): Promise<CaptionGroupData[] | null> {
     setRegrouping(true);
     try {
       const res = await fetch(`/api/projects/${projectId}/regroup`, {
@@ -306,7 +325,9 @@ export default function ProjectEditorPage({
         );
         setGroups(mapped);
         setSaveState("saved");
+        return mapped;
       }
+      return null;
     } finally {
       setRegrouping(false);
     }
@@ -497,7 +518,9 @@ export default function ProjectEditorPage({
           userPlanTier={session?.user?.planTier ?? "FREE"}
           regrouping={regrouping}
           onChangeConfig={handleConfigChange}
-          onRegroup={(g) => handleRegroup(g, false)}
+          onRegroup={async (g) => {
+            await handleRegroup(g, false);
+          }}
         />
 
         {/* Center Video Preview */}
@@ -680,7 +703,9 @@ export default function ProjectEditorPage({
           onSeek={seekTo}
           onSelectGroup={setSelectedGroupIndex}
           onUpdateGroups={handleGroupsChange}
-          onResetToOriginal={() => handleRegroup(config.grouping, true)}
+          onResetToOriginal={async () => {
+            await handleRegroup(config.grouping, true);
+          }}
         />
       </div>
 
