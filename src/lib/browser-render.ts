@@ -63,8 +63,7 @@ async function loadFFmpegScript(): Promise<void> {
     }
 
     const script = document.createElement("script");
-    script.src =
-      "https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js";
+    script.src = "/ffmpeg/ffmpeg.js";
     script.async = true;
     script.dataset.capgenFfmpeg = "true";
     script.onload = () => resolve();
@@ -90,7 +89,7 @@ async function getFFmpeg(
   }
 
   const ffmpeg = new FFmpegCtor();
-  const coreBase = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
+  const coreBase = "/ffmpeg";
 
   await ffmpeg.load({
     coreURL: await toBlobURL(`${coreBase}/ffmpeg-core.js`, "text/javascript"),
