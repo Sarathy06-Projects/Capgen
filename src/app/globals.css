@@ -19,9 +19,7 @@ body {
 }
 
 .auth-visual {
-  background-image:
-    linear-gradient(180deg, rgb(15 23 42 / 8%) 0%, rgb(15 23 42 / 3%) 42%, rgb(15 23 42 / 76%) 100%),
-    url("/auth-creator-poster.webp");
+  background-image: url("/auth-creator-poster.webp");
   background-position: center 44%;
   background-size: cover;
 }

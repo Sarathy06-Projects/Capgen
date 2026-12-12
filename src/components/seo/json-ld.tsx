@@ -17,6 +17,7 @@ export function buildOrganizationSchema(siteUrl: string) {
     "@type": "Organization",
     name: "CapGen",
     url: siteUrl,
+    logo: `${siteUrl}/capgen-logo.png`,
   };
 }
 

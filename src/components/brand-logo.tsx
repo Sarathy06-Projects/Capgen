@@ -13,7 +13,7 @@ export function BrandLogo({
   return (
     <Link
       href={href}
-      aria-label="CapGen home"
+      aria-label={href === "/" ? "CapGen home" : "CapGen dashboard"}
       className={`inline-flex shrink-0 items-center rounded-md transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-600 ${className}`}
     >
       <Image

@@ -54,20 +54,6 @@ export function AuthScreen({
             <source src="/auth-creator.mp4" type="video/mp4" />
           </video>
         ) : null}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/5 to-slate-950/10" />
-        <div className="absolute inset-x-0 bottom-0 p-6 text-white sm:p-8 lg:p-10 xl:p-14">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/20 bg-black/20 px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.16em] text-white/90 backdrop-blur-sm">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
-            CapGen Studio
-          </div>
-          <p className="max-w-lg text-2xl font-semibold leading-tight tracking-tight sm:text-3xl lg:text-4xl">
-            From spoken words to captions that feel like yours.
-          </p>
-          <p className="mt-3 max-w-md text-sm leading-6 text-white/80">
-            Edit the transcript, tune the timing, and shape the style before you
-            export.
-          </p>
-        </div>
       </aside>
 
       <section className="order-2 flex min-h-screen flex-1 flex-col bg-white px-5 sm:px-10 lg:order-1 lg:min-h-svh lg:px-12 xl:px-16">
