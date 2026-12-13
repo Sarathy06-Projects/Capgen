@@ -48,6 +48,13 @@ enum MediaAssetType {
   EXPORTED_VIDEO
 }
 
+enum StorageCleanupStatus {
+  PENDING
+  PROCESSING
+  FAILED
+  DELETED
+}
+
 enum TranscriptSource {
   ORIGINAL
   EDITED
@@ -205,12 +212,34 @@ model MediaAsset {
   height       Int?
   duration     Float?
   metadataJson Json?
+  isPermanent  Boolean        @default(false)
+  deletedAt    DateTime?      @db.Timestamptz(3)
   createdAt    DateTime       @default(now())
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, type])
+  @@index([r2Key])
+  @@index([deletedAt, createdAt])
   @@map("media_assets")
+}
+
+model StorageCleanup {
+  id               String               @id @default(cuid())
+  storageKey       String               @unique
+  assetCreatedAt   DateTime             @db.Timestamptz(3)
+  expiresAt        DateTime             @db.Timestamptz(3)
+  sizeBytes        BigInt               @default(0)
+  cleanupStatus    StorageCleanupStatus @default(PENDING)
+  claimedAt        DateTime?            @db.Timestamptz(3)
+  cleanupAttempts  Int                  @default(0)
+  lastCleanupError String?              @db.Text
+  deletedAt        DateTime?            @db.Timestamptz(3)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([cleanupStatus, expiresAt])
+  @@map("storage_cleanups")
 }
 
 model TranscriptionJob {

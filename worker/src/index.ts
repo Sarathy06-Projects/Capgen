@@ -13,15 +13,12 @@ import {
   renderCaptionedVideo,
 } from "./ffmpeg";
 import { transcribeAudioWithDeepgram } from "./deepgram";
-import { deleteFromR2, downloadFromR2, uploadToR2 } from "./r2";
+import { downloadFromR2, uploadToR2 } from "./r2";
 import { groupWordsIntoCaptions } from "../../src/lib/caption-engine/grouper";
 import { generateAssSubtitle } from "../../src/lib/caption-engine/ass-generator";
 import { getDefaultCaptionConfig } from "../../src/lib/caption-engine/presets";
 import { getPlanEntitlements } from "../../src/lib/plans";
-import {
-  isSourceVideoExpired,
-  SOURCE_VIDEO_RETENTION_MS,
-} from "../../src/lib/video-retention";
+import { isSourceVideoExpired } from "../../src/lib/video-retention";
 import type {
   CaptionGroupData,
   CaptionStyleConfig,
@@ -39,7 +36,6 @@ const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS || 3000);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY || 2));
 
 let activeJobs = 0;
-let sourceCleanupRunning = false;
 
 function getPeriodKey(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(
@@ -654,97 +650,6 @@ async function recoverStaleLocks() {
   });
 }
 
-async function cleanupExpiredSourceVideos() {
-  if (sourceCleanupRunning) return;
-  sourceCleanupRunning = true;
-
-  try {
-    const expirationCutoff = new Date(Date.now() - SOURCE_VIDEO_RETENTION_MS);
-    const expiredAssets = await prisma.mediaAsset.findMany({
-      where: {
-        type: "ORIGINAL_VIDEO",
-        createdAt: { lte: expirationCutoff },
-        project: { is: { originalVideoKey: { not: null } } },
-      },
-      orderBy: { createdAt: "asc" },
-      take: 100,
-      select: {
-        r2Key: true,
-        mimeType: true,
-        sizeBytes: true,
-        duration: true,
-        width: true,
-        height: true,
-        createdAt: true,
-        project: { select: { originalVideoKey: true } },
-      },
-    });
-
-    const oldestAssetByKey = new Map<string, (typeof expiredAssets)[number]>();
-    for (const asset of expiredAssets) {
-      if (asset.project.originalVideoKey !== asset.r2Key) continue;
-      if (!oldestAssetByKey.has(asset.r2Key)) {
-        oldestAssetByKey.set(asset.r2Key, asset);
-      }
-    }
-
-    for (const [r2Key, asset] of oldestAssetByKey) {
-      try {
-        await deleteFromR2(r2Key);
-
-        const references = await prisma.project.findMany({
-          where: { originalVideoKey: r2Key },
-          select: {
-            id: true,
-            fileSize: true,
-            mediaAssets: {
-              where: { type: "ORIGINAL_VIDEO", r2Key },
-              select: { id: true },
-            },
-          },
-        });
-        if (references.length === 0) continue;
-
-        const missingMarkers = references.filter(
-          (project) => project.mediaAssets.length === 0
-        );
-        await prisma.$transaction(async (tx) => {
-          if (missingMarkers.length > 0) {
-            await tx.mediaAsset.createMany({
-              data: missingMarkers.map((project) => ({
-                projectId: project.id,
-                type: "ORIGINAL_VIDEO",
-                r2Key,
-                mimeType: asset.mimeType,
-                sizeBytes: project.fileSize ?? asset.sizeBytes,
-                duration: asset.duration,
-                width: asset.width,
-                height: asset.height,
-                createdAt: asset.createdAt,
-              })),
-            });
-          }
-
-          await tx.project.updateMany({
-            where: { originalVideoKey: r2Key },
-            data: { originalVideoKey: null, fileSize: BigInt(0) },
-          });
-        });
-
-        console.log(
-          `[worker] Source video expired and deleted for ${references.length} project(s).`
-        );
-      } catch (err) {
-        console.error(`[worker] Source video cleanup failed for ${r2Key}:`, err);
-      }
-    }
-  } catch (err) {
-    console.error("[worker] Source video expiration scan failed:", err);
-  } finally {
-    sourceCleanupRunning = false;
-  }
-}
-
 async function pollOnce() {
   if (activeJobs >= CONCURRENCY) return;
 
@@ -820,8 +725,6 @@ async function main() {
   );
   setInterval(pollOnce, POLL_INTERVAL_MS);
   setInterval(recoverStaleLocks, 60_000);
-  void cleanupExpiredSourceVideos();
-  setInterval(cleanupExpiredSourceVideos, 60_000);
 }
 
 main().catch((err) => {
