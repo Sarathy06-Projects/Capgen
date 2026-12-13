@@ -8,7 +8,7 @@ import {
   verifyRazorpayOrderSignature,
   verifyRazorpaySubscriptionSignature,
   fetchRazorpayOrder,
-  fetchRazorpayPayment,
+  fetchRazorpaySubscription,
 } from "@/lib/razorpay";
 
 const verifySchema = z.object({
@@ -56,10 +56,14 @@ export async function POST(req: Request) {
         );
       }
 
-      const [order, payment] = await Promise.all([
-        fetchRazorpayOrder(razorpay_order_id),
-        fetchRazorpayPayment(razorpay_payment_id),
-      ]);
+      const order = await fetchRazorpayOrder(razorpay_order_id);
+
+      if (order.id !== razorpay_order_id || order.currency !== "INR") {
+        return NextResponse.json(
+          { error: "Order details do not match this checkout." },
+          { status: 400 }
+        );
+      }
 
       if (order.notes?.userId !== user.id) {
         return NextResponse.json(
@@ -77,20 +81,19 @@ export async function POST(req: Request) {
       }
 
       const expectedAmount = getPlanEntitlements(noteTier).monthlyPriceInrPaise;
-      if (order.amount !== expectedAmount || payment.amount !== expectedAmount) {
+      if (
+        order.amount !== expectedAmount ||
+        order.amount_paid !== expectedAmount
+      ) {
         return NextResponse.json(
           { error: "Payment amount does not match plan price." },
           { status: 400 }
         );
       }
 
-      if (
-        payment.status !== "captured" &&
-        payment.status !== "authorized" &&
-        order.status !== "paid"
-      ) {
+      if (order.status !== "paid") {
         return NextResponse.json(
-          { error: `Payment is not completed (status: ${payment.status}).` },
+          { error: `Payment is not completed (order status: ${order.status}).` },
           { status: 400 }
         );
       }
@@ -110,16 +113,44 @@ export async function POST(req: Request) {
         );
       }
 
-      const payment = await fetchRazorpayPayment(razorpay_payment_id);
-      if (payment.notes?.userId && payment.notes.userId !== user.id) {
+      const subscription = await fetchRazorpaySubscription(
+        razorpay_subscription_id
+      );
+      if (
+        subscription.id !== razorpay_subscription_id ||
+        subscription.notes?.userId !== user.id
+      ) {
         return NextResponse.json(
           { error: "Subscription ownership mismatch." },
           { status: 403 }
         );
       }
 
-      const noteTier = payment.notes?.planTier as PlanTier | undefined;
-      planTier = noteTier === "AGENCY" ? "AGENCY" : "PRO";
+      const noteTier = subscription.notes?.planTier as PlanTier | undefined;
+      if (noteTier !== "PRO" && noteTier !== "AGENCY") {
+        return NextResponse.json(
+          { error: "Invalid plan tier on subscription." },
+          { status: 400 }
+        );
+      }
+      const expectedPlanId =
+        noteTier === "PRO"
+          ? process.env.RAZORPAY_PRO_PLAN_ID
+          : process.env.RAZORPAY_AGENCY_PLAN_ID;
+      if (!expectedPlanId || subscription.plan_id !== expectedPlanId) {
+        return NextResponse.json(
+          { error: "Subscription plan does not match the selected plan." },
+          { status: 400 }
+        );
+      }
+      if (!["authenticated", "active"].includes(subscription.status)) {
+        return NextResponse.json(
+          { error: `Subscription is not active (status: ${subscription.status}).` },
+          { status: 400 }
+        );
+      }
+
+      planTier = noteTier;
       providerSubId = razorpay_subscription_id;
     } else {
       return NextResponse.json(

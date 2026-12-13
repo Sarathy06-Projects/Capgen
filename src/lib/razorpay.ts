@@ -204,22 +204,20 @@ export async function fetchRazorpayOrder(orderId: string) {
   };
 }
 
-export async function fetchRazorpayPayment(paymentId: string) {
+export async function fetchRazorpaySubscription(subscriptionId: string) {
   const res = await fetch(
-    `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`,
+    `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(subscriptionId)}`,
     {
       headers: { Authorization: getRazorpayAuthHeader() },
     }
   );
   if (!res.ok) {
-    throw new Error("Could not fetch Razorpay payment for verification.");
+    throw new Error("Could not fetch Razorpay subscription for verification.");
   }
   return (await res.json()) as {
     id: string;
-    amount: number;
-    currency: string;
+    plan_id: string;
     status: string;
-    order_id?: string;
     notes?: Record<string, string>;
   };
 }
