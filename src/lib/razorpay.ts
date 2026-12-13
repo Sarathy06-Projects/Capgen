@@ -138,6 +138,26 @@ export async function createRazorpaySubscription(params: {
 
   if (!planId) return null;
 
+  const plan = getPlanEntitlements(params.planTier);
+  const planResponse = await fetch(
+    `https://api.razorpay.com/v1/plans/${encodeURIComponent(planId)}`,
+    { headers: { Authorization: getRazorpayAuthHeader() } }
+  );
+  const configuredPlan = await planResponse.json();
+  if (!planResponse.ok) {
+    throw new Error("Could not verify the configured Razorpay plan.");
+  }
+  if (
+    configuredPlan?.item?.amount !== plan.monthlyPriceInrPaise ||
+    configuredPlan?.item?.currency !== "INR" ||
+    configuredPlan?.period !== "monthly" ||
+    configuredPlan?.interval !== 1
+  ) {
+    throw new Error(
+      `${plan.name} Razorpay plan must be monthly at ₹${Math.round(plan.monthlyPriceInrPaise / 100)}. Update the plan in Razorpay or remove its plan ID to use the configured order price.`
+    );
+  }
+
   const res = await fetch("https://api.razorpay.com/v1/subscriptions", {
     method: "POST",
     headers: {

@@ -16,6 +16,9 @@ import {
   AlertCircle,
   RotateCcw,
   Ban,
+  Eye,
+  MessageSquareText,
+  Palette,
 } from "lucide-react";
 import {
   getDefaultCaptionConfig,
@@ -41,6 +44,7 @@ interface ProjectDetail {
   hasAudio: boolean;
   errorMessage: string | null;
   videoUrl: string | null;
+  sourceVideoExpiresAt: string | null;
   captionConfiguration: { configJson: CaptionStyleConfig } | null;
   captionGroups: Array<{
     id: string;
@@ -71,6 +75,7 @@ interface ProjectDetail {
     format: string;
     resolution: string | null;
     sizeBytes: number;
+    r2Key?: string | null;
     createdAt: string;
   }>;
 }
@@ -121,6 +126,7 @@ export default function ProjectEditorPage({
   );
   const [regrouping, setRegrouping] = useState(false);
   const [showExport, setShowExport] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<"preview" | "transcript" | "styles">("preview");
 
   useEffect(() => {
     if (authStatus === "unauthenticated") {
@@ -172,9 +178,25 @@ export default function ProjectEditorPage({
 
   useEffect(() => {
     if (authStatus === "authenticated") {
-      fetchProject();
+      queueMicrotask(() => void fetchProject());
     }
   }, [authStatus, fetchProject]);
+
+  useEffect(() => {
+    if (!project?.sourceVideoExpiresAt) return;
+    const delay = Math.max(
+      0,
+      new Date(project.sourceVideoExpiresAt).getTime() - Date.now()
+    );
+    const timer = window.setTimeout(() => {
+      setVideoSrc(null);
+      setPlaying(false);
+      setProject((current) =>
+        current ? { ...current, videoUrl: null } : current
+      );
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [project?.sourceVideoExpiresAt]);
 
   // Poll while transcription or rendering is active
   useEffect(() => {
@@ -406,31 +428,43 @@ export default function ProjectEditorPage({
 
   const aspectClass =
     project.aspectRatio === "9:16"
-      ? "aspect-[9/16] max-h-[540px]"
+      ? "aspect-[9/16] h-full w-auto max-h-[min(48vh,540px)] lg:max-h-[540px]"
       : project.aspectRatio === "1:1"
-        ? "aspect-square max-h-[500px]"
+        ? "aspect-square h-full w-auto max-h-[min(48vh,500px)] lg:max-h-[500px]"
         : project.aspectRatio === "4:5"
-          ? "aspect-[4/5] max-h-[520px]"
-          : "aspect-video w-full max-w-3xl";
+          ? "aspect-[4/5] h-full w-auto max-h-[min(48vh,520px)] lg:max-h-[520px]"
+          : "aspect-video h-full w-auto max-w-3xl";
+  const sourceVideoExpired = Boolean(
+    project.sourceVideoExpiresAt &&
+      new Date(project.sourceVideoExpiresAt).getTime() <= Date.now()
+  );
+  const sourceExpiryLabel = project.sourceVideoExpiresAt
+    ? new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(project.sourceVideoExpiresAt))
+    : null;
 
   return (
-    <div className="h-screen flex flex-col bg-zinc-100 text-zinc-900 overflow-hidden">
+    <div className="h-dvh min-h-[100svh] flex flex-col bg-zinc-100 text-zinc-900 overflow-hidden">
       {/* Top Studio Bar */}
-      <header className="h-13 shrink-0 border-b border-zinc-200 bg-white px-4 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-13 shrink-0 border-b border-zinc-200 bg-white px-2 sm:px-4 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
           <Link
             href="/dashboard"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+            aria-label="Back to dashboard"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-200 px-2 py-2 sm:px-2.5 sm:py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Dashboard
+            <span className="hidden sm:inline">Dashboard</span>
           </Link>
 
           <input
             type="text"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
-            className="text-sm font-semibold text-zinc-900 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-600 focus:bg-white rounded px-2 py-1 focus:outline-none truncate max-w-[260px]"
+            aria-label="Project title"
+            className="min-w-0 w-full sm:max-w-[260px] text-sm font-semibold text-zinc-900 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-600 focus:bg-white rounded px-2 py-2 sm:py-1 focus:outline-none truncate"
           />
 
           <span className="hidden sm:inline-flex items-center gap-1 text-xs text-zinc-500">
@@ -455,7 +489,7 @@ export default function ProjectEditorPage({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {project.aspectRatio && (
             <span className="hidden md:inline rounded bg-zinc-100 px-2 py-1 text-xs font-mono text-zinc-600">
               {project.aspectRatio}
@@ -464,10 +498,11 @@ export default function ProjectEditorPage({
           <button
             type="button"
             onClick={() => setShowExport(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 cursor-pointer"
+            aria-label="Export video"
+            className="inline-flex min-h-10 sm:min-h-8 items-center gap-1.5 rounded-lg bg-indigo-600 px-2.5 sm:px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-700 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
-            Export
+            <span className="hidden sm:inline">Export</span>
           </button>
         </div>
       </header>
@@ -511,8 +546,42 @@ export default function ProjectEditorPage({
         </div>
       )}
 
-      {/* Main 3-Pane Studio */}
+      {project.sourceVideoExpiresAt && (
+        <div className={`shrink-0 border-b px-4 py-2 text-xs ${sourceVideoExpired ? "border-amber-200 bg-amber-50 text-amber-900" : "border-indigo-100 bg-indigo-50 text-indigo-900"}`}>
+          {sourceVideoExpired
+            ? "The original video was removed from storage after 6 hours. Your transcript and subtitle exports remain available."
+            : `Original video is automatically deleted from storage at ${sourceExpiryLabel}. Finish video editing and MP4 exports before then.`}
+        </div>
+      )}
+
+      {/* Mobile editor navigation */}
+      <nav className="grid grid-cols-3 gap-1 border-b border-zinc-200 bg-white p-1.5 lg:hidden" aria-label="Editor panels">
+        {([
+          { id: "preview", label: "Preview", icon: Eye },
+          { id: "transcript", label: "Captions", icon: MessageSquareText },
+          { id: "styles", label: "Style", icon: Palette },
+        ] as const).map((item) => {
+          const Icon = item.icon;
+          const active = mobilePanel === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setMobilePanel(item.id)}
+              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-xs font-semibold transition-colors ${active ? "bg-indigo-50 text-indigo-700" : "text-zinc-600 hover:bg-zinc-50"}`}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label}
+              {item.id === "transcript" && <span className="text-[10px] opacity-70">{groups.length}</span>}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Three-pane desktop editor, focused panels on mobile */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+        <div className={`${mobilePanel === "styles" ? "flex flex-1" : "hidden"} min-h-0 overflow-hidden lg:flex lg:flex-none lg:w-80`}>
         <StyleSidebar
           config={config}
           userPlanTier={session?.user?.planTier ?? "FREE"}
@@ -522,12 +591,13 @@ export default function ProjectEditorPage({
             await handleRegroup(g, false);
           }}
         />
+        </div>
 
         {/* Center Video Preview */}
-        <section className="flex-1 flex flex-col items-center justify-center p-4 bg-zinc-100 min-w-0 overflow-hidden">
+        <section className={`${mobilePanel === "preview" ? "flex" : "hidden"} flex-1 flex-col items-center justify-center p-2 sm:p-4 bg-zinc-100 min-w-0 min-h-0 overflow-hidden lg:flex`}>
           <div
             ref={stageRef}
-            className={`relative bg-black rounded-lg overflow-hidden shadow-md flex items-center justify-center ${aspectClass}`}
+            className={`relative max-w-full max-h-full bg-black rounded-lg overflow-hidden shadow-md flex items-center justify-center ${aspectClass}`}
           >
             {videoSrc ? (
               <>
@@ -611,7 +681,9 @@ export default function ProjectEditorPage({
               </>
             ) : (
               <div className="text-xs text-zinc-400 p-8 text-center">
-                Video preview unavailable (check object storage configuration).
+                {sourceVideoExpired
+                  ? "The original video expired and was removed from storage. Your transcript is still available."
+                  : "Video preview unavailable (check object storage configuration)."}
               </div>
             )}
 
@@ -624,12 +696,12 @@ export default function ProjectEditorPage({
           </div>
 
           {/* Playback Controls */}
-          <div className="mt-3 w-full max-w-2xl rounded-xl border border-zinc-200 bg-white px-4 py-2 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
+          <div className="mt-2 sm:mt-3 w-full max-w-2xl rounded-xl border border-zinc-200 bg-white px-2 sm:px-4 py-2 flex items-center justify-between gap-1 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={togglePlay}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
+                className="inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 cursor-pointer"
               >
                 {playing ? (
                   <Pause className="h-4 w-4" />
@@ -638,12 +710,12 @@ export default function ProjectEditorPage({
                 )}
               </button>
 
-              <span className="text-xs font-mono text-zinc-700">
+              <span className="whitespace-nowrap text-[10px] sm:text-xs font-mono text-zinc-700">
                 {currentTime.toFixed(2)}s / {(duration || 0).toFixed(2)}s
               </span>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1 sm:gap-3">
               <button
                 type="button"
                 onClick={() => {
@@ -651,7 +723,8 @@ export default function ProjectEditorPage({
                   setMuted(nextMuted);
                   if (videoRef.current) videoRef.current.muted = nextMuted;
                 }}
-                className="p-1.5 rounded text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+                aria-label={muted ? "Unmute video" : "Mute video"}
+                className="min-h-10 min-w-9 sm:min-h-0 sm:min-w-0 p-1.5 rounded text-zinc-600 hover:bg-zinc-100 cursor-pointer"
               >
                 {muted ? (
                   <VolumeX className="h-4 w-4" />
@@ -674,7 +747,7 @@ export default function ProjectEditorPage({
                     videoRef.current.muted = v === 0;
                   }
                 }}
-                className="w-20 accent-indigo-600"
+                className="hidden sm:block w-20 accent-indigo-600"
               />
 
               <select
@@ -684,7 +757,8 @@ export default function ProjectEditorPage({
                   setPlaybackRate(rate);
                   if (videoRef.current) videoRef.current.playbackRate = rate;
                 }}
-                className="rounded border border-zinc-200 px-1.5 py-1 text-xs bg-white"
+                aria-label="Playback speed"
+                className="min-h-9 rounded border border-zinc-200 px-1.5 py-1 text-xs bg-white"
               >
                 {[0.75, 1, 1.25, 1.5, 2].map((r) => (
                   <option key={r} value={r}>
@@ -696,6 +770,7 @@ export default function ProjectEditorPage({
           </div>
         </section>
 
+        <div className={`${mobilePanel === "transcript" ? "flex flex-1" : "hidden"} min-h-0 overflow-hidden lg:flex lg:flex-none lg:w-[22rem]`}>
         <TranscriptSidebar
           groups={groups}
           currentTime={currentTime}
@@ -707,6 +782,7 @@ export default function ProjectEditorPage({
             await handleRegroup(config.grouping, true);
           }}
         />
+        </div>
       </div>
 
       {/* Bottom Timeline */}
@@ -728,7 +804,7 @@ export default function ProjectEditorPage({
           config={config}
           width={project.width ?? detectedDims?.width ?? 1080}
           height={project.height ?? detectedDims?.height ?? 1920}
-          includeWatermark={(session?.user?.planTier ?? "FREE") === "FREE"}
+          planTier={session?.user?.planTier ?? "FREE"}
           renderJobs={project.renderJobs}
           exports={project.exports}
           onClose={() => setShowExport(false)}

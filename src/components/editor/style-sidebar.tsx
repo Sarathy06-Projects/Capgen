@@ -165,10 +165,12 @@ export function StyleSidebar({
                   <button
                     key={preset.slug}
                     type="button"
+                    disabled={locked}
                     onClick={() => {
+                      if (locked) return;
                       onChangeConfig(structuredClone(preset.config));
                     }}
-                    className={`group relative rounded-lg border p-2.5 text-left transition-all cursor-pointer ${
+                    className={`group relative rounded-lg border p-2.5 text-left transition-all ${locked ? "cursor-not-allowed opacity-75" : "cursor-pointer"} ${
                       active
                         ? "border-indigo-600 ring-1 ring-indigo-600 bg-indigo-50/30"
                         : "border-zinc-200 hover:border-zinc-300 bg-white"
@@ -199,7 +201,7 @@ export function StyleSidebar({
                       </span>
                       {locked && (
                         <span
-                          title="Pro preset (preview available; upgrade for watermark-free export)"
+                        title="Creator Pro preset"
                           className="inline-flex items-center gap-0.5 rounded bg-amber-50 px-1 py-0.5 text-[10px] font-medium text-amber-700"
                         >
                           <Lock className="h-2.5 w-2.5" />

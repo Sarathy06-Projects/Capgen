@@ -22,6 +22,7 @@ RUN cd worker && npx prisma generate --schema=../prisma/schema.prisma
 
 # Copy shared caption engine and worker source
 COPY src/lib/caption-engine ./src/lib/caption-engine/
+COPY src/lib/plans.ts src/lib/video-retention.ts ./src/lib/
 COPY worker/src ./worker/src/
 
 ENV NODE_ENV=production

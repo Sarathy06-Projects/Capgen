@@ -19,10 +19,19 @@ export async function GET() {
       role: true,
       createdAt: true,
       subscription: true,
+      accounts: { select: { provider: true } },
     },
   });
 
-  return NextResponse.json({ user: dbUser });
+  return NextResponse.json({
+    user: dbUser
+      ? {
+          ...dbUser,
+          connectedProviders: dbUser.accounts.map((account) => account.provider),
+          accounts: undefined,
+        }
+      : null,
+  });
 }
 
 const updateProfileSchema = z.object({

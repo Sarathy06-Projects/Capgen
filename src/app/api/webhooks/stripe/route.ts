@@ -93,6 +93,34 @@ export async function POST(req: Request) {
           data: { status: "CANCELED", planTier: "FREE" },
         });
       }
+    } else if (event.type === "customer.subscription.updated") {
+      const sub = event.data?.object;
+      if (sub?.id) {
+        const status =
+          sub.status === "active"
+            ? "ACTIVE"
+            : sub.status === "trialing"
+              ? "TRIALING"
+              : sub.status === "canceled"
+                ? "CANCELED"
+                : "PAST_DUE";
+        const periodEndSeconds =
+          sub.current_period_end ??
+          sub.items?.data?.[0]?.current_period_end;
+        const currentPeriodEnd = Number.isFinite(periodEndSeconds)
+          ? new Date(periodEndSeconds * 1000)
+          : undefined;
+        await prisma.subscription.updateMany({
+          where: { providerSubscriptionId: sub.id },
+          data: {
+            status,
+            ...(currentPeriodEnd ? { currentPeriodEnd } : {}),
+            ...(status === "ACTIVE" || status === "TRIALING"
+              ? {}
+              : { planTier: "FREE" }),
+          },
+        });
+      }
     }
 
     return NextResponse.json({ received: true });

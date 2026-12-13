@@ -6,7 +6,12 @@ import {
   type CaptionStyleConfig,
   type WordTimestamp,
 } from "@/lib/caption-engine";
-import { recordTranscriptionUsage } from "@/lib/entitlements";
+import {
+  recordTranscriptionUsage,
+  releaseTranscriptionUsage,
+} from "@/lib/entitlements";
+import { getCurrentPeriodKey } from "@/lib/plans";
+import { isSourceVideoExpired } from "@/lib/video-retention";
 
 export async function runInstantTranscription(
   projectId: string,
@@ -46,15 +51,36 @@ export async function runInstantTranscription(
     return { processed: false, status: "already_claimed" };
   }
 
+  let reservedDurationSeconds = 0;
+  let projectUserId: string | null = null;
+  const usagePeriodKey = getCurrentPeriodKey();
+
   try {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      include: { captionConfiguration: true },
+      include: {
+        captionConfiguration: true,
+        mediaAssets: {
+          where: { type: "ORIGINAL_VIDEO" },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+        },
+      },
     });
 
     if (!project || !project.originalVideoKey) {
       throw new Error("Project or original video key not found.");
     }
+    const originalVideoAsset = project.mediaAssets.find(
+      (asset) => asset.r2Key === project.originalVideoKey
+    );
+    if (
+      originalVideoAsset &&
+      isSourceVideoExpired(originalVideoAsset.createdAt)
+    ) {
+      throw new Error("The original video expired and was removed after 6 hours.");
+    }
+    projectUserId = project.userId;
 
     await prisma.project.update({
       where: { id: projectId },
@@ -67,7 +93,11 @@ export async function runInstantTranscription(
     });
 
     const query = new URLSearchParams({
-      model: "nova-2",
+      model: project.autoDetectLanguage
+        ? "nova-3"
+        : project.language === "ta"
+          ? "nova-3-general"
+          : "nova-2",
       smart_format: "true",
       punctuate: "true",
       diarize: "true",
@@ -75,7 +105,7 @@ export async function runInstantTranscription(
     });
 
     if (project.autoDetectLanguage) {
-      query.set("detect_language", "true");
+      query.set("language", "multi");
     } else if (project.language) {
       query.set("language", project.language);
     }
@@ -115,8 +145,15 @@ export async function runInstantTranscription(
       (data?.metadata?.duration ?? project.duration ?? 0).toFixed(2)
     );
     const detectedLanguage =
-      channel?.detected_language ?? project.language ?? "en";
+      alternative?.languages?.[0] ??
+      channel?.detected_language ??
+      (project.autoDetectLanguage ? "unknown" : project.language ?? "en");
     const confidence = Number((alternative?.confidence ?? 0).toFixed(3));
+
+    if (durationSeconds > 0) {
+      await recordTranscriptionUsage(project.userId, durationSeconds);
+      reservedDurationSeconds = durationSeconds;
+    }
 
     const rawWords: Array<{
       word?: string;
@@ -207,10 +244,6 @@ export async function runInstantTranscription(
       });
     });
 
-    if (durationSeconds > 0) {
-      await recordTranscriptionUsage(project.userId, durationSeconds);
-    }
-
     return {
       processed: true,
       status: "completed",
@@ -219,6 +252,13 @@ export async function runInstantTranscription(
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Instant transcription failed";
+    if (reservedDurationSeconds > 0 && projectUserId) {
+      await releaseTranscriptionUsage(
+        projectUserId,
+        reservedDurationSeconds,
+        usagePeriodKey
+      );
+    }
     await prisma.$transaction([
       prisma.transcriptionJob.update({
         where: { id: candidate.id },

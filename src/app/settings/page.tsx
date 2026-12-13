@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
 import { AppShell } from "@/components/app-shell";
 import { Loader2, CheckCircle2, AlertCircle } from "lucide-react";
 
@@ -12,6 +12,7 @@ export default function SettingsPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("USER");
+  const [googleConnected, setGoogleConnected] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +30,9 @@ export default function SettingsPage() {
             setName(d.user.name ?? "");
             setEmail(d.user.email ?? "");
             setRole(d.user.role ?? "USER");
+            setGoogleConnected(
+              d.user.connectedProviders?.includes("google") ?? false
+            );
           }
         })
         .catch(() => {});
@@ -66,6 +70,21 @@ export default function SettingsPage() {
         <p className="mt-1 text-sm text-zinc-600">
           Manage your profile details and session information.
         </p>
+
+        <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-6">
+          <h2 className="text-base font-semibold text-zinc-900">Sign-in methods</h2>
+          <p className="mt-1 text-sm text-zinc-600">
+            Connect Google to use it with this account.
+          </p>
+          <button
+            type="button"
+            disabled={googleConnected}
+            onClick={() => signIn("google", { callbackUrl: "/settings" })}
+            className="mt-4 rounded-lg border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:cursor-default disabled:text-emerald-700"
+          >
+            {googleConnected ? "Google connected" : "Connect Google"}
+          </button>
+        </section>
 
         <form
           onSubmit={handleSave}

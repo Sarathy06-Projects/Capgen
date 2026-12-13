@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -114,8 +114,14 @@ function statusBadge(status: string) {
 export default function DashboardPage() {
   const { data: session, status: authStatus } = useSession();
   const router = useRouter();
+  const currentUserId = session?.user?.id;
+  const activeUserId = useRef(currentUserId);
+  useLayoutEffect(() => {
+    activeUserId.current = currentUserId;
+  }, [currentUserId]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  const [dataUserId, setDataUserId] = useState<string | null>(null);
   const [tab, setTab] = useState<FilterTab>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,34 +135,76 @@ export default function DashboardPage() {
     }
   }, [authStatus, router]);
 
-  const fetchProjects = useCallback(async () => {
+  const fetchProjects = useCallback(async (signal?: AbortSignal) => {
+    const requestedUserId = currentUserId;
+    if (!requestedUserId) return;
+
     try {
       setError(null);
       const query =
         tab === "all" || tab === "recent" ? "" : `?status=${tab}`;
-      const res = await fetch(`/api/projects${query}`);
+      const res = await fetch(`/api/projects${query}`, {
+        cache: "no-store",
+        signal,
+      });
       if (!res.ok) {
         throw new Error("Failed to load projects");
       }
       const data = await res.json();
+      if (signal?.aborted || activeUserId.current !== requestedUserId) return;
       let list: ProjectItem[] = data.projects ?? [];
       if (tab === "recent") {
         list = list.slice(0, 6);
       }
       setProjects(list);
       setQuota(data.quota ?? null);
+      setDataUserId(requestedUserId);
     } catch (err) {
+      if (signal?.aborted || activeUserId.current !== requestedUserId) return;
+      setDataUserId(requestedUserId);
       setError(err instanceof Error ? err.message : "Failed to load dashboard.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && activeUserId.current === requestedUserId) {
+        setLoading(false);
+      }
     }
-  }, [tab]);
+  }, [currentUserId, tab]);
 
   useEffect(() => {
-    if (authStatus === "authenticated") {
-      fetchProjects();
-    }
-  }, [authStatus, fetchProjects]);
+    const controller = new AbortController();
+
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+
+      // Clear account-scoped dashboard data before loading the active session.
+      setProjects([]);
+      setQuota(null);
+      setDataUserId(null);
+      setError(null);
+      setToast(null);
+
+      if (authStatus === "authenticated" && session?.user?.id) {
+        setLoading(true);
+        void fetchProjects(controller.signal);
+      } else {
+        setLoading(authStatus === "loading");
+      }
+    });
+
+    return () => controller.abort();
+  }, [authStatus, fetchProjects, session?.user?.id]);
+
+  const hasCurrentAccountData =
+    authStatus === "authenticated" &&
+    Boolean(currentUserId) &&
+    dataUserId === currentUserId;
+  const visibleProjects = hasCurrentAccountData ? projects : [];
+  const visibleQuota = hasCurrentAccountData ? quota : null;
+  const visibleError = hasCurrentAccountData ? error : null;
+  const isLoading =
+    authStatus === "loading" ||
+    loading ||
+    (authStatus === "authenticated" && !hasCurrentAccountData);
 
   function showToast(msg: string) {
     setToast(msg);
@@ -220,7 +268,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Usage & Plan Stats */}
-        {quota && (
+        {visibleQuota && (
           <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-xl border border-zinc-200 bg-white p-4">
               <div className="flex items-center justify-between text-xs text-zinc-500">
@@ -229,7 +277,7 @@ export default function DashboardPage() {
               </div>
               <div className="mt-1.5 flex items-baseline justify-between">
                 <span className="text-lg font-semibold text-zinc-900">
-                  {quota.entitlements.name}
+                  {visibleQuota.entitlements.name}
                 </span>
                 <Link
                   href="/billing"
@@ -246,9 +294,9 @@ export default function DashboardPage() {
                 <Clock className="h-3.5 w-3.5 text-zinc-400" />
               </div>
               <p className="mt-1.5 text-lg font-semibold text-zinc-900">
-                {quota.usage.transcriptionMinutes.toFixed(1)}{" "}
+                {visibleQuota.usage.transcriptionMinutes.toFixed(1)}{" "}
                 <span className="text-xs font-normal text-zinc-500">
-                  / {quota.entitlements.monthlyTranscriptionMinutes} min
+                  / {visibleQuota.entitlements.monthlyTranscriptionMinutes} min
                 </span>
               </p>
             </div>
@@ -259,9 +307,9 @@ export default function DashboardPage() {
                 <Film className="h-3.5 w-3.5 text-zinc-400" />
               </div>
               <p className="mt-1.5 text-lg font-semibold text-zinc-900">
-                {quota.usage.exportsCount}{" "}
+                {visibleQuota.usage.exportsCount}{" "}
                 <span className="text-xs font-normal text-zinc-500">
-                  / {quota.entitlements.monthlyExports}
+                  / {visibleQuota.entitlements.monthlyExports}
                 </span>
               </p>
             </div>
@@ -272,9 +320,9 @@ export default function DashboardPage() {
                 <HardDrive className="h-3.5 w-3.5 text-zinc-400" />
               </div>
               <p className="mt-1.5 text-lg font-semibold text-zinc-900">
-                {formatBytes(quota.usage.storageBytes)}{" "}
+                {formatBytes(visibleQuota.usage.storageBytes)}{" "}
                 <span className="text-xs font-normal text-zinc-500">
-                  / {formatBytes(quota.entitlements.maxStorageBytes)}
+                  / {formatBytes(visibleQuota.entitlements.maxStorageBytes)}
                 </span>
               </p>
             </div>
@@ -314,20 +362,20 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {error && (
+        {visibleError && (
           <div className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
             <AlertCircle className="h-4 w-4" />
-            <span>{error}</span>
+            <span>{visibleError}</span>
           </div>
         )}
 
         {/* Project Grid */}
-        {loading ? (
+        {isLoading ? (
           <div className="mt-12 flex items-center justify-center py-12 text-zinc-500">
             <Loader2 className="h-5 w-5 animate-spin mr-2" />
             Loading projects...
           </div>
-        ) : projects.length === 0 ? (
+        ) : visibleProjects.length === 0 ? (
           <div className="mt-10 rounded-xl border border-dashed border-zinc-300 bg-white p-12 text-center">
             <Film className="h-8 w-8 text-zinc-400 mx-auto" />
             <h2 className="mt-3 text-base font-semibold text-zinc-900">
@@ -346,7 +394,7 @@ export default function DashboardPage() {
           </div>
         ) : (
           <div className="mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {projects.map((p) => (
+            {visibleProjects.map((p) => (
               <div
                 key={p.id}
                 className="group rounded-xl border border-zinc-200 bg-white overflow-hidden flex flex-col justify-between hover:border-zinc-300 transition-colors"

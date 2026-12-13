@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
 import { serializeProject } from "@/lib/serialization";
+import { getUserEntitlementSummary } from "@/lib/entitlements";
+import { CAPTION_PRESETS } from "@/lib/caption-engine";
 
 export async function POST(
   _req: Request,
@@ -19,11 +21,35 @@ export async function POST(
       captionConfiguration: true,
       captionGroups: { orderBy: { groupIndex: "asc" } },
       transcriptionWords: { orderBy: [{ source: "asc" }, { wordIndex: "asc" }] },
+      mediaAssets: {
+        where: { type: "ORIGINAL_VIDEO" },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+      },
     },
   });
 
   if (!source) {
     return NextResponse.json({ error: "Project not found" }, { status: 404 });
+  }
+
+  const quota = await getUserEntitlementSummary(user.id);
+  if (quota.usage.projectCount >= quota.entitlements.maxProjects) {
+    return NextResponse.json(
+      { error: `Project limit reached (${quota.entitlements.maxProjects} on ${quota.entitlements.name}).` },
+      { status: 403 }
+    );
+  }
+  const sourcePresetId =
+    source.captionConfiguration?.presetId ?? source.activePresetId;
+  const sourcePreset = CAPTION_PRESETS.find(
+    (preset) => preset.slug === sourcePresetId
+  );
+  if (sourcePreset?.isPro && !quota.entitlements.allowAllPresets) {
+    return NextResponse.json(
+      { error: "This project uses a paid caption preset. Upgrade to duplicate it." },
+      { status: 403 }
+    );
   }
 
   const copy = await prisma.$transaction(async (tx) => {
@@ -49,6 +75,24 @@ export async function POST(
         activePresetId: source.activePresetId,
       },
     });
+
+    const originalVideoAsset = source.mediaAssets[0];
+    if (originalVideoAsset) {
+      await tx.mediaAsset.create({
+        data: {
+          projectId: created.id,
+          type: "ORIGINAL_VIDEO",
+          r2Key: originalVideoAsset.r2Key,
+          mimeType: originalVideoAsset.mimeType,
+          sizeBytes: originalVideoAsset.sizeBytes,
+          duration: originalVideoAsset.duration,
+          width: originalVideoAsset.width,
+          height: originalVideoAsset.height,
+          metadataJson: originalVideoAsset.metadataJson as never,
+          createdAt: originalVideoAsset.createdAt,
+        },
+      });
+    }
 
     if (source.captionConfiguration) {
       await tx.captionConfiguration.create({

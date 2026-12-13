@@ -33,6 +33,7 @@ interface ExportItem {
   format: string;
   resolution: string | null;
   sizeBytes: number;
+  r2Key?: string | null;
   createdAt: string;
 }
 
@@ -44,7 +45,7 @@ interface ExportModalProps {
   config: CaptionStyleConfig;
   width: number;
   height: number;
-  includeWatermark: boolean;
+  planTier: "FREE" | "PRO" | "AGENCY";
   renderJobs: RenderJobItem[];
   exports: ExportItem[];
   onClose: () => void;
@@ -59,13 +60,15 @@ export function ExportModal({
   config,
   width,
   height,
-  includeWatermark,
+  planTier,
   renderJobs,
   exports,
   onClose,
   onRefreshProject,
 }: ExportModalProps) {
-  const [resolution, setResolution] = useState<"720p" | "1080p" | "original">("1080p");
+  const [resolution, setResolution] = useState<"720p" | "1080p" | "original">(
+    planTier === "FREE" ? "720p" : "1080p"
+  );
   const [qualityPreset, setQualityPreset] = useState<"fast" | "balanced" | "high">(
     "balanced"
   );
@@ -91,7 +94,22 @@ export function ExportModal({
     setBrowserRendering(true);
     setBrowserProgress(0);
     setBrowserStatus("Starting browser FFmpeg.wasm...");
+    let exportId: string | null = null;
     try {
+      const startResponse = await fetch(
+        `/api/projects/${projectId}/browser-export`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resolution }),
+        }
+      );
+      const startData = await startResponse.json();
+      if (!startResponse.ok) {
+        throw new Error(startData.error ?? "Export is not available on this plan.");
+      }
+      exportId = startData.exportId;
+
       const blob = await renderVideoInBrowser({
         videoUrl,
         groups,
@@ -100,10 +118,24 @@ export function ExportModal({
         height,
         resolution,
         qualityPreset,
-        includeWatermark,
+        includeWatermark: Boolean(startData.includeWatermark),
         onProgress: setBrowserProgress,
         onStatus: setBrowserStatus,
       });
+      const completeResponse = await fetch(
+        `/api/projects/${projectId}/browser-export`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ exportId, sizeBytes: blob.size }),
+        }
+      );
+      const completeData = await completeResponse.json();
+      if (!completeResponse.ok) {
+        throw new Error(completeData.error ?? "Could not save the export record.");
+      }
+      exportId = null;
+
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const safeName = projectTitle.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -111,8 +143,16 @@ export function ExportModal({
       a.download = `${safeName}_${resolution}_captioned.mp4`;
       a.click();
       URL.revokeObjectURL(url);
+      await onRefreshProject();
       setBrowserStatus("Downloaded captioned MP4.");
     } catch (err) {
+      if (exportId) {
+        await fetch(`/api/projects/${projectId}/browser-export`, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ exportId }),
+        }).catch(() => {});
+      }
       setError(
         err instanceof Error ? err.message : "Browser FFmpeg rendering failed."
       );
@@ -212,6 +252,7 @@ export function ExportModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={browserRendering}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -240,14 +281,15 @@ export function ExportModal({
                 </label>
                 <select
                   value={resolution}
+                  aria-label="Export resolution"
                   onChange={(e) =>
                     setResolution(e.target.value as "720p" | "1080p" | "original")
                   }
                   className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 text-sm bg-white"
                 >
                   <option value="720p">720p (HD)</option>
-                  <option value="1080p">1080p (Full HD)</option>
-                  <option value="original">Original Resolution</option>
+                  <option value="1080p" disabled={planTier === "FREE"}>1080p (Full HD)</option>
+                  <option value="original" disabled={planTier === "FREE"}>Original Resolution</option>
                 </select>
               </div>
 
@@ -384,7 +426,7 @@ export function ExportModal({
             ) : (
               <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
                 {exports
-                  .filter((e) => e.format === "MP4")
+                  .filter((e) => e.format === "MP4" && e.sizeBytes > 0)
                   .map((exp) => (
                     <div
                       key={exp.id}
@@ -401,14 +443,18 @@ export function ExportModal({
                           {new Date(exp.createdAt).toLocaleString()}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadMp4(exp.id)}
-                        className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2.5 py-1 font-medium text-white hover:bg-zinc-800 cursor-pointer"
-                      >
-                        <Download className="h-3 w-3" />
-                        Download
-                      </button>
+                      {exp.r2Key ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadMp4(exp.id)}
+                          className="inline-flex items-center gap-1 rounded bg-zinc-900 px-2.5 py-1 font-medium text-white hover:bg-zinc-800 cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          Download
+                        </button>
+                      ) : (
+                        <span className="text-zinc-500">Saved to device</span>
+                      )}
                     </div>
                   ))}
               </div>

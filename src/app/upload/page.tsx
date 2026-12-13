@@ -28,6 +28,7 @@ const LANGUAGES = [
   { code: "de", label: "German (de)" },
   { code: "pt", label: "Portuguese (pt)" },
   { code: "hi", label: "Hindi (hi)" },
+  { code: "ta", label: "Tamil (ta)" },
   { code: "ja", label: "Japanese (ja)" },
   { code: "ko", label: "Korean (ko)" },
   { code: "ar", label: "Arabic (ar)" },
@@ -40,6 +41,7 @@ export default function UploadPage() {
   const xhrRef = useRef<XMLHttpRequest | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
+  const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [title, setTitle] = useState("");
   const [language, setLanguage] = useState("auto");
   const [dragActive, setDragActive] = useState(false);
@@ -67,6 +69,18 @@ export default function UploadPage() {
     }
 
     setFile(selected);
+    setDurationSeconds(null);
+    const durationProbe = document.createElement("video");
+    const objectUrl = URL.createObjectURL(selected);
+    durationProbe.preload = "metadata";
+    durationProbe.onloadedmetadata = () => {
+      if (Number.isFinite(durationProbe.duration) && durationProbe.duration > 0) {
+        setDurationSeconds(durationProbe.duration);
+      }
+      URL.revokeObjectURL(objectUrl);
+    };
+    durationProbe.onerror = () => URL.revokeObjectURL(objectUrl);
+    durationProbe.src = objectUrl;
     if (!title) {
       setTitle(selected.name.replace(/\.[^/.]+$/, ""));
     }
@@ -110,6 +124,7 @@ export default function UploadPage() {
           filename: file.name,
           mimeType,
           fileSizeBytes: file.size,
+          ...(durationSeconds ? { durationSeconds } : {}),
           language: language === "auto" ? "en" : language,
           autoDetectLanguage: language === "auto",
         }),
@@ -190,6 +205,15 @@ export default function UploadPage() {
           MOV, or WEBM.
         </p>
 
+        <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-950">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+          <p>
+            Original video files are automatically deleted from storage 6 hours
+            after upload completes. Finish editing and MP4 exports before then;
+            your transcript and subtitle exports remain available afterward.
+          </p>
+        </div>
+
         <div className="mt-6 rounded-xl border border-zinc-200 bg-white p-6 space-y-6">
           {/* Dropzone */}
           <div
@@ -240,6 +264,7 @@ export default function UploadPage() {
                   type="button"
                   onClick={() => {
                     setFile(null);
+                    setDurationSeconds(null);
                     setError(null);
                   }}
                   className="p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"

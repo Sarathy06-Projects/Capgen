@@ -191,7 +191,7 @@ export function TranscriptSidebar({
             type="button"
             title="Add caption at current time"
             onClick={() => handleAddCaption(groups.length - 1)}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             Add
@@ -200,7 +200,7 @@ export function TranscriptSidebar({
             type="button"
             title="Reset to original AI transcript"
             onClick={onResetToOriginal}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+            className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
@@ -243,7 +243,7 @@ export function TranscriptSidebar({
                       onChange={(e) =>
                         handleTimeChange(idx, "start", Number(e.target.value))
                       }
-                      className="w-14 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[11px] text-zinc-800"
+                      className="h-9 w-16 rounded border border-zinc-200 bg-white px-1.5 text-base sm:h-auto sm:w-14 sm:py-0.5 sm:text-[11px] text-zinc-800"
                     />
                     <span>→</span>
                     <input
@@ -255,7 +255,7 @@ export function TranscriptSidebar({
                       onChange={(e) =>
                         handleTimeChange(idx, "end", Number(e.target.value))
                       }
-                      className="w-14 rounded border border-zinc-200 bg-white px-1.5 py-0.5 text-[11px] text-zinc-800"
+                      className="h-9 w-16 rounded border border-zinc-200 bg-white px-1.5 text-base sm:h-auto sm:w-14 sm:py-0.5 sm:text-[11px] text-zinc-800"
                     />
                     {g.speaker != null && (
                       <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-sans text-zinc-600">
@@ -272,7 +272,7 @@ export function TranscriptSidebar({
                       type="button"
                       title="Split caption"
                       onClick={() => handleSplitCaption(idx)}
-                      className="p-1 rounded text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
                     >
                       <Scissors className="h-3.5 w-3.5" />
                     </button>
@@ -281,7 +281,7 @@ export function TranscriptSidebar({
                         type="button"
                         title="Merge with next"
                         onClick={() => handleMergeWithNext(idx)}
-                        className="p-1 rounded text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                        className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 cursor-pointer"
                       >
                         <Merge className="h-3.5 w-3.5" />
                       </button>
@@ -290,7 +290,7 @@ export function TranscriptSidebar({
                       type="button"
                       title="Delete caption"
                       onClick={() => handleDeleteCaption(idx)}
-                      className="p-1 rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                      className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-zinc-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -302,7 +302,7 @@ export function TranscriptSidebar({
                   value={g.text}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => handleTextChange(idx, e.target.value)}
-                  className="w-full resize-none rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 focus:border-indigo-600 focus:outline-none"
+                  className="w-full resize-none rounded-md border border-zinc-200 bg-white px-2.5 py-2 text-base sm:py-1.5 sm:text-sm text-zinc-900 focus:border-indigo-600 focus:outline-none"
                 />
               </div>
             );

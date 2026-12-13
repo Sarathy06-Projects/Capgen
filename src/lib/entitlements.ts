@@ -1,10 +1,11 @@
 import { prisma } from "@/lib/db";
 import {
-  getCurrentPeriodKey,
   getPlanEntitlements,
   canExportResolution,
   type PlanEntitlements,
 } from "@/lib/plans";
+export { getCurrentPeriodKey } from "@/lib/plans";
+import { getCurrentPeriodKey } from "@/lib/plans";
 import type { PlanTier } from "@prisma/client";
 
 export interface UserQuotaSummary {
@@ -30,23 +31,37 @@ export async function getUserEntitlementSummary(
 ): Promise<UserQuotaSummary> {
   const periodKey = getCurrentPeriodKey();
 
-  const [subscription, usageRecord, projectCount] = await Promise.all([
+  const [subscription, usageRecord, projectCount, projectsForStorage] = await Promise.all([
     prisma.subscription.findUnique({ where: { userId } }),
     prisma.usageRecord.findUnique({
       where: { userId_periodKey: { userId, periodKey } },
     }),
     prisma.project.count({ where: { userId } }),
+    prisma.project.findMany({
+      where: { userId },
+      select: { id: true, originalVideoKey: true, fileSize: true },
+    }),
   ]);
 
+  const now = new Date();
   const isActiveSub =
     subscription &&
-    (subscription.status === "ACTIVE" || subscription.status === "TRIALING");
+    (subscription.status === "ACTIVE" || subscription.status === "TRIALING") &&
+    (!subscription.currentPeriodEnd || subscription.currentPeriodEnd > now);
   const tier: PlanTier = isActiveSub ? subscription.planTier : "FREE";
   const entitlements = getPlanEntitlements(tier);
 
   const transcriptionMinutes = usageRecord?.transcriptionMinutes ?? 0;
   const exportsCount = usageRecord?.exportsCount ?? 0;
-  const storageBytes = Number(usageRecord?.storageBytes ?? BigInt(0));
+  // Duplicated projects share their source object, so count each stored video once.
+  // Storage is a current account balance and must not reset with monthly usage.
+  const storedKeys = new Set<string>();
+  const storageBytes = projectsForStorage.reduce((total, project) => {
+    const key = project.originalVideoKey ?? `project:${project.id}`;
+    if (storedKeys.has(key)) return total;
+    storedKeys.add(key);
+    return total + Number(project.fileSize ?? BigInt(0));
+  }, 0);
 
   return {
     tier,
@@ -72,7 +87,8 @@ export async function getUserEntitlementSummary(
 
 export async function assertCanCreateProject(
   userId: string,
-  fileSizeBytes: number
+  fileSizeBytes: number,
+  durationSeconds?: number
 ): Promise<{ ok: true; summary: UserQuotaSummary } | { ok: false; reason: string; code: number }> {
   const summary = await getUserEntitlementSummary(userId);
   const { entitlements, usage } = summary;
@@ -94,6 +110,17 @@ export async function assertCanCreateProject(
     };
   }
 
+  if (
+    durationSeconds !== undefined &&
+    durationSeconds > entitlements.maxVideoDurationSeconds
+  ) {
+    return {
+      ok: false,
+      reason: `Video duration exceeds your ${entitlements.name} plan limit of ${Math.round(entitlements.maxVideoDurationSeconds / 60)} minutes.`,
+      code: 413,
+    };
+  }
+
   if (usage.storageBytes + fileSizeBytes > entitlements.maxStorageBytes) {
     return {
       ok: false,
@@ -102,10 +129,14 @@ export async function assertCanCreateProject(
     };
   }
 
-  if (summary.remaining.transcriptionMinutes <= 0) {
+  if (
+    summary.remaining.transcriptionMinutes <= 0 ||
+    (durationSeconds !== undefined &&
+      durationSeconds / 60 > summary.remaining.transcriptionMinutes)
+  ) {
     return {
       ok: false,
-      reason: `Monthly transcription allowance (${entitlements.monthlyTranscriptionMinutes} min) exhausted.`,
+      reason: `This video exceeds your remaining monthly transcription allowance (${summary.remaining.transcriptionMinutes.toFixed(1)} min of ${entitlements.monthlyTranscriptionMinutes} min remaining).`,
       code: 403,
     };
   }
@@ -139,62 +170,84 @@ export async function assertCanExportVideo(
   return { ok: true, summary };
 }
 
+export async function reserveExportSlot(
+  userId: string,
+  monthlyLimit: number,
+  periodKey = getCurrentPeriodKey()
+): Promise<boolean> {
+  await prisma.usageRecord.upsert({
+    where: { userId_periodKey: { userId, periodKey } },
+    create: { userId, periodKey },
+    update: {},
+  });
+
+  const reserved = await prisma.usageRecord.updateMany({
+    where: { userId, periodKey, exportsCount: { lt: monthlyLimit } },
+    data: { exportsCount: { increment: 1 } },
+  });
+  return reserved.count === 1;
+}
+
+export async function releaseExportSlot(
+  userId: string,
+  periodKey = getCurrentPeriodKey()
+): Promise<void> {
+  await prisma.usageRecord.updateMany({
+    where: { userId, periodKey, exportsCount: { gt: 0 } },
+    data: { exportsCount: { decrement: 1 } },
+  });
+}
+
 export async function recordTranscriptionUsage(
   userId: string,
   durationSeconds: number
 ): Promise<void> {
   const periodKey = getCurrentPeriodKey();
   const minutes = Math.max(0.1, Number((durationSeconds / 60).toFixed(2)));
+  const summary = await getUserEntitlementSummary(userId);
+
+  if (durationSeconds > summary.entitlements.maxVideoDurationSeconds) {
+    throw new Error(
+      `Video duration exceeds your ${summary.entitlements.name} plan limit of ${Math.round(summary.entitlements.maxVideoDurationSeconds / 60)} minutes.`
+    );
+  }
 
   await prisma.usageRecord.upsert({
     where: { userId_periodKey: { userId, periodKey } },
-    create: {
+    create: { userId, periodKey },
+    update: {},
+  });
+
+  const reserved = await prisma.usageRecord.updateMany({
+    where: {
       userId,
       periodKey,
-      transcriptionMinutes: minutes,
+      transcriptionMinutes: {
+        lte: summary.entitlements.monthlyTranscriptionMinutes - minutes,
+      },
     },
-    update: {
-      transcriptionMinutes: { increment: minutes },
-    },
+    data: { transcriptionMinutes: { increment: minutes } },
   });
+
+  if (reserved.count === 0) {
+    throw new Error(
+      `This video exceeds your remaining monthly transcription allowance (${summary.remaining.transcriptionMinutes.toFixed(1)} min remaining).`
+    );
+  }
 }
 
-export async function recordExportUsage(userId: string): Promise<void> {
-  const periodKey = getCurrentPeriodKey();
-  await prisma.usageRecord.upsert({
-    where: { userId_periodKey: { userId, periodKey } },
-    create: {
-      userId,
-      periodKey,
-      exportsCount: 1,
-    },
-    update: {
-      exportsCount: { increment: 1 },
-    },
-  });
-}
-
-export async function adjustStorageUsage(
+export async function releaseTranscriptionUsage(
   userId: string,
-  deltaBytes: number
+  durationSeconds: number,
+  periodKey = getCurrentPeriodKey()
 ): Promise<void> {
-  const periodKey = getCurrentPeriodKey();
-  const existing = await prisma.usageRecord.findUnique({
-    where: { userId_periodKey: { userId, periodKey } },
-  });
-
-  const current = Number(existing?.storageBytes ?? BigInt(0));
-  const next = Math.max(0, current + deltaBytes);
-
-  await prisma.usageRecord.upsert({
-    where: { userId_periodKey: { userId, periodKey } },
-    create: {
+  const minutes = Math.max(0.1, Number((durationSeconds / 60).toFixed(2)));
+  await prisma.usageRecord.updateMany({
+    where: {
       userId,
       periodKey,
-      storageBytes: BigInt(next),
+      transcriptionMinutes: { gte: minutes },
     },
-    update: {
-      storageBytes: BigInt(next),
-    },
+    data: { transcriptionMinutes: { decrement: minutes } },
   });
 }

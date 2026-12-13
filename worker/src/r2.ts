@@ -5,6 +5,7 @@ import {
   S3Client,
   GetObjectCommand,
   PutObjectCommand,
+  DeleteObjectCommand,
 } from "@aws-sdk/client-s3";
 
 let client: S3Client | null = null;
@@ -96,4 +97,13 @@ export async function uploadToR2(params: {
   );
 
   return stat.size;
+}
+
+export async function deleteFromR2(r2Key: string): Promise<void> {
+  await getClient().send(
+    new DeleteObjectCommand({
+      Bucket: getBucket(),
+      Key: r2Key,
+    })
+  );
 }

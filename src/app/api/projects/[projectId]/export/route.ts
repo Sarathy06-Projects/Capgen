@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
-import { assertCanExportVideo } from "@/lib/entitlements";
+import {
+  assertCanExportVideo,
+  releaseExportSlot,
+  reserveExportSlot,
+} from "@/lib/entitlements";
+import { getCurrentPeriodKey } from "@/lib/plans";
 import {
   exportSubtitleByFormat,
   getDefaultCaptionConfig,
@@ -10,6 +15,7 @@ import {
   type CaptionStyleConfig,
 } from "@/lib/caption-engine";
 import { bigIntToNumber } from "@/lib/serialization";
+import { isSourceVideoExpired } from "@/lib/video-retention";
 
 const exportSchema = z.object({
   format: z.enum(["MP4", "SRT", "VTT", "ASS"]),
@@ -32,6 +38,11 @@ export async function POST(
     include: {
       captionGroups: { orderBy: { groupIndex: "asc" } },
       captionConfiguration: true,
+      mediaAssets: {
+        where: { type: "ORIGINAL_VIDEO" },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+      },
     },
   });
 
@@ -100,12 +111,16 @@ export async function POST(
       { status: 400 }
     );
   }
-
-  const quotaCheck = await assertCanExportVideo(user.id, resolution);
-  if (!quotaCheck.ok) {
+  const originalVideoAsset = project.mediaAssets.find(
+    (asset) => asset.r2Key === project.originalVideoKey
+  );
+  if (
+    originalVideoAsset &&
+    isSourceVideoExpired(originalVideoAsset.createdAt)
+  ) {
     return NextResponse.json(
-      { error: quotaCheck.reason },
-      { status: quotaCheck.code }
+      { error: "The source video was automatically deleted 6 hours after upload. Subtitle exports are still available." },
+      { status: 410 }
     );
   }
 
@@ -127,26 +142,63 @@ export async function POST(
     });
   }
 
+  const quotaCheck = await assertCanExportVideo(user.id, resolution);
+  if (!quotaCheck.ok) {
+    return NextResponse.json(
+      { error: quotaCheck.reason },
+      { status: quotaCheck.code }
+    );
+  }
+
+  const usagePeriodKey = getCurrentPeriodKey();
+  const reserved = await reserveExportSlot(
+    user.id,
+    quotaCheck.summary.entitlements.monthlyExports,
+    usagePeriodKey
+  );
+  if (!reserved) {
+    return NextResponse.json(
+      { error: `Monthly export limit (${quotaCheck.summary.entitlements.monthlyExports} exports) reached.` },
+      { status: 403 }
+    );
+  }
+
   const includeWatermark = quotaCheck.summary.entitlements.watermarkRequired;
 
-  const renderJob = await prisma.$transaction(async (tx) => {
-    await tx.project.update({
-      where: { id: projectId },
-      data: { status: "rendering", errorMessage: null },
-    });
+  let renderJob;
+  try {
+    renderJob = await prisma.$transaction(async (tx) => {
+      await tx.project.update({
+        where: { id: projectId },
+        data: { status: "rendering", errorMessage: null },
+      });
 
-    return tx.renderJob.create({
-      data: {
-        projectId,
-        userId: user.id,
-        status: "pending",
-        resolution,
-        qualityPreset,
-        includeWatermark,
-        progress: 0,
-      },
+      const job = await tx.renderJob.create({
+        data: {
+          projectId,
+          userId: user.id,
+          status: "pending",
+          resolution,
+          qualityPreset,
+          includeWatermark,
+          progress: 0,
+        },
+      });
+      await tx.exportRecord.create({
+        data: {
+          projectId,
+          renderJobId: job.id,
+          userId: user.id,
+          format: "MP4",
+          resolution,
+        },
+      });
+      return job;
     });
-  });
+  } catch (error) {
+    await releaseExportSlot(user.id, usagePeriodKey);
+    throw error;
+  }
 
   if (process.env.WORKER_WEBHOOK_URL && process.env.WORKER_AUTH_SECRET) {
     fetch(`${process.env.WORKER_WEBHOOK_URL}/wakeup`, {

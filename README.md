@@ -40,6 +40,7 @@ Production-ready SaaS platform for AI-powered video transcription, synchronized 
    npm install
    npm run dev
    ```
+   Keep the worker running: it processes jobs and deletes uploaded source videos after their six-hour retention period (checked once per minute).
 
 ## Cloudflare R2 CORS Configuration
 

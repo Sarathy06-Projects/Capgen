@@ -5,14 +5,14 @@ import { BrandLogo } from "@/components/brand-logo";
 export function MarketingShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-zinc-50 text-zinc-900">
-      <header className="border-b border-zinc-200 bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-50 border-b border-zinc-200/80 bg-[#fafafa]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-[4.5rem] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-6">
             <BrandLogo />
 
             <nav
               aria-label="Primary tools"
-              className="hidden md:flex items-center gap-4 text-sm text-zinc-600"
+              className="hidden items-center gap-6 text-sm text-zinc-600 md:flex"
             >
               <Link
                 href="/free-caption-generator"
@@ -47,8 +47,8 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
 
       <main className="flex-1">{children}</main>
 
-      <footer className="border-t border-zinc-200 bg-white py-12 text-sm text-zinc-600">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 grid grid-cols-2 sm:grid-cols-4 gap-8">
+      <footer className="border-t border-zinc-200 bg-[#fafafa] py-12 text-sm text-zinc-600">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-4 sm:px-6 lg:grid-cols-4 lg:px-8">
           <div>
             <BrandLogo size="small" className="mb-3" />
             <p className="text-xs text-zinc-500 leading-relaxed">

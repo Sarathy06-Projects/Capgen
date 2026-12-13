@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import {
@@ -13,11 +13,28 @@ import {
 } from "@/components/auth/auth-screen";
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={<AuthScreen title="Welcome back" description="Sign in to your CapGen account."><p className="text-sm text-slate-500">Loading sign in…</p></AuthScreen>}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const oauthError = searchParams.get("error");
+  const displayedError = error ??
+    (oauthError === "OAuthAccountNotLinked"
+      ? "An account with this email already exists. Sign in with your password, then connect Google from Account Settings."
+      : oauthError
+        ? "Google sign-in could not be completed. Please try again."
+        : null);
 
   async function handleEmailSignIn(e: FormEvent) {
     e.preventDefault();
@@ -54,7 +71,7 @@ export default function LoginPage() {
     >
       <GoogleSignInButton onClick={handleGoogleSignIn} />
       <AuthDivider />
-      <AuthError message={error} />
+      <AuthError message={displayedError} />
 
       <form onSubmit={handleEmailSignIn} className="space-y-4">
         <div>

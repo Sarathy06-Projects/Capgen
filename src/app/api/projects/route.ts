@@ -20,6 +20,7 @@ const createProjectSchema = z.object({
   filename: z.string().trim().min(1).max(200),
   mimeType: z.string().trim(),
   fileSizeBytes: z.number().int().positive(),
+  durationSeconds: z.number().positive().max(43_200).optional(),
   language: z.string().trim().min(2).max(16).default("en"),
   autoDetectLanguage: z.boolean().default(true),
 });
@@ -87,15 +88,18 @@ export async function GET(req: Request) {
     })
   );
 
-  return NextResponse.json({
-    projects: enriched,
-    quota: {
-      ...summary,
-      usage: {
-        ...summary.usage,
+  return NextResponse.json(
+    {
+      projects: enriched,
+      quota: {
+        ...summary,
+        usage: {
+          ...summary.usage,
+        },
       },
     },
-  });
+    { headers: { "Cache-Control": "private, no-store, max-age=0" } }
+  );
 }
 
 export async function POST(req: Request) {
@@ -132,7 +136,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const { title, filename, mimeType, fileSizeBytes, language, autoDetectLanguage } =
+    const {
+      title,
+      filename,
+      mimeType,
+      fileSizeBytes,
+      durationSeconds,
+      language,
+      autoDetectLanguage,
+    } =
       parsed.data;
 
     if (!ALLOWED_VIDEO_MIME_TYPES.has(mimeType)) {
@@ -142,7 +154,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const quotaCheck = await assertCanCreateProject(user.id, fileSizeBytes);
+    const quotaCheck = await assertCanCreateProject(
+      user.id,
+      fileSizeBytes,
+      durationSeconds
+    );
     if (!quotaCheck.ok) {
       return NextResponse.json(
         { error: quotaCheck.reason },
@@ -159,6 +175,7 @@ export async function POST(req: Request) {
         status: "uploading",
         language,
         autoDetectLanguage,
+        ...(durationSeconds ? { duration: durationSeconds } : {}),
         fileSize: BigInt(fileSizeBytes),
         activePresetId: defaultConfig.presetId,
         captionConfiguration: {

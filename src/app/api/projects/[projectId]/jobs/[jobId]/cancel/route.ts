@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
+import { getCurrentPeriodKey } from "@/lib/plans";
 
 const bodySchema = z.object({
   jobType: z.enum(["transcription", "render"]),
@@ -62,10 +63,26 @@ export async function POST(
       where: { id: projectId },
       data: { status: "ready_for_editing" },
     });
-    return tx.renderJob.update({
+    const cancelled = await tx.renderJob.update({
       where: { id: jobId },
       data: { status: "cancelled", completedAt: new Date() },
     });
+    const reservation = await tx.exportRecord.findFirst({
+      where: { renderJobId: jobId, userId: user.id, r2Key: null },
+      select: { id: true, createdAt: true },
+    });
+    if (reservation) {
+      await tx.exportRecord.delete({ where: { id: reservation.id } });
+      await tx.usageRecord.updateMany({
+        where: {
+          userId: user.id,
+          periodKey: getCurrentPeriodKey(reservation.createdAt),
+          exportsCount: { gt: 0 },
+        },
+        data: { exportsCount: { decrement: 1 } },
+      });
+    }
+    return cancelled;
   });
 
   return NextResponse.json({ job: updated });

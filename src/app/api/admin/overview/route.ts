@@ -18,7 +18,7 @@ export async function GET() {
     totalProjects,
     totalExports,
     usageAgg,
-    storageAgg,
+    storageProjects,
     failedTranscriptionJobs,
     failedRenderJobs,
     queuedTranscriptionJobs,
@@ -32,7 +32,9 @@ export async function GET() {
     prisma.project.count(),
     prisma.exportRecord.count({ where: { format: "MP4" } }),
     prisma.usageRecord.aggregate({ _sum: { transcriptionMinutes: true } }),
-    prisma.usageRecord.aggregate({ _sum: { storageBytes: true } }),
+    prisma.project.findMany({
+      select: { id: true, userId: true, originalVideoKey: true, fileSize: true },
+    }),
     prisma.transcriptionJob.findMany({
       where: { status: "failed" },
       orderBy: { updatedAt: "desc" },
@@ -72,6 +74,14 @@ export async function GET() {
     }),
   ]);
 
+  const storedVideoKeys = new Set<string>();
+  const totalStorageBytes = storageProjects.reduce((total, project) => {
+    const key = `${project.userId}:${project.originalVideoKey ?? project.id}`;
+    if (storedVideoKeys.has(key)) return total;
+    storedVideoKeys.add(key);
+    return total + Number(project.fileSize ?? BigInt(0));
+  }, 0);
+
   return NextResponse.json({
     metrics: {
       totalUsers,
@@ -81,7 +91,7 @@ export async function GET() {
       totalProcessingMinutes: Number(
         (usageAgg._sum.transcriptionMinutes ?? 0).toFixed(1)
       ),
-      totalStorageBytes: bigIntToNumber(storageAgg._sum.storageBytes),
+      totalStorageBytes,
       queuedJobs: queuedTranscriptionJobs + queuedRenderJobs,
       failedJobsCount: failedTranscriptionJobs.length + failedRenderJobs.length,
     },

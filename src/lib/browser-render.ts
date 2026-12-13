@@ -32,6 +32,7 @@ declare global {
 
 let ffmpegInstance: FFmpegInstance | null = null;
 let loadedFontBytes: Uint8Array | null = null;
+let loadedTamilFontBytes: Uint8Array | null = null;
 
 async function toBlobURL(url: string, mimeType: string): Promise<string> {
   const res = await fetch(url);
@@ -120,6 +121,20 @@ async function getFontBytes(): Promise<Uint8Array | null> {
   return null;
 }
 
+async function getTamilFontBytes(): Promise<Uint8Array | null> {
+  if (loadedTamilFontBytes) return loadedTamilFontBytes;
+  const url =
+    "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf";
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    loadedTamilFontBytes = new Uint8Array(await res.arrayBuffer());
+    return loadedTamilFontBytes;
+  } catch {
+    return null;
+  }
+}
+
 export interface BrowserRenderParams {
   videoUrl: string;
   groups: CaptionGroupData[];
@@ -179,14 +194,24 @@ export async function renderVideoInBrowser(
     );
 
     const fontBytes = await getFontBytes();
+    const needsTamilFont = groups.some(
+      (group) =>
+        /[\u0B80-\u0BFF]/u.test(group.text) ||
+        group.words?.some((word) => /[\u0B80-\u0BFF]/u.test(word.word))
+    );
+    const tamilFontBytes = needsTamilFont ? await getTamilFontBytes() : null;
     let vfFilter = "subtitles=captions.ass";
-    if (fontBytes) {
+    if (needsTamilFont && !tamilFontBytes) {
+      throw new Error("Could not load the Tamil font required to render these captions. Please retry the export.");
+    }
+    if (fontBytes || tamilFontBytes) {
       try {
         await ffmpeg.createDir("/fonts");
       } catch {
         // Directory may already exist
       }
-      await ffmpeg.writeFile("/fonts/Default.ttf", fontBytes);
+      if (fontBytes) await ffmpeg.writeFile("/fonts/Default.ttf", fontBytes);
+      if (tamilFontBytes) await ffmpeg.writeFile("/fonts/NotoSansTamil.ttf", tamilFontBytes);
       vfFilter = "subtitles=captions.ass:fontsdir=/fonts";
     }
 

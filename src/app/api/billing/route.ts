@@ -161,6 +161,33 @@ export async function POST(req: Request) {
       );
     }
 
+    const expectedPlan = getPlanEntitlements(targetTier);
+    const stripePriceResponse = await fetch(
+      `https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`,
+      { headers: { Authorization: `Bearer ${stripeKey}` } }
+    );
+    const stripePrice = await stripePriceResponse.json();
+    if (!stripePriceResponse.ok) {
+      return NextResponse.json(
+        { error: "Could not verify the configured Stripe price." },
+        { status: 503 }
+      );
+    }
+    if (
+      stripePrice?.active !== true ||
+      stripePrice?.currency !== "usd" ||
+      stripePrice?.unit_amount !== expectedPlan.monthlyPriceUsd * 100 ||
+      stripePrice?.recurring?.interval !== "month" ||
+      stripePrice?.recurring?.interval_count !== 1
+    ) {
+      return NextResponse.json(
+        {
+          error: `${expectedPlan.name} Stripe price must be active, monthly, and exactly $${expectedPlan.monthlyPriceUsd}. Update the price in Stripe before accepting checkout.`,
+        },
+        { status: 503 }
+      );
+    }
+
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
     const form = new URLSearchParams({
       mode: "subscription",

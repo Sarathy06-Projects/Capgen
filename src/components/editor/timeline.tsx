@@ -40,11 +40,11 @@ export function Timeline({
   );
 
   return (
-    <div className="border-t border-zinc-200 bg-white px-4 py-2.5 select-none">
+    <div className="border-t border-zinc-200 bg-white px-2 sm:px-4 py-2 sm:py-2.5 select-none">
       <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-3 text-xs text-zinc-500">
-          <span className="font-medium text-zinc-700">Caption Timeline</span>
-          <span className="font-mono">
+        <div className="flex items-center gap-2 sm:gap-3 text-[10px] sm:text-xs text-zinc-500">
+          <span className="font-medium text-zinc-700">Timeline</span>
+          <span className="font-mono whitespace-nowrap">
             {currentTime.toFixed(2)}s / {safeDuration.toFixed(2)}s
           </span>
         </div>
@@ -53,7 +53,7 @@ export function Timeline({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(1, z - 0.5))}
-            className="p-1 rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            className="inline-flex min-h-9 min-w-9 sm:min-h-8 sm:min-w-8 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             title="Zoom out"
           >
             <ZoomOut className="h-3.5 w-3.5" />
@@ -64,7 +64,7 @@ export function Timeline({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(4, z + 0.5))}
-            className="p-1 rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
+            className="inline-flex min-h-9 min-w-9 sm:min-h-8 sm:min-w-8 items-center justify-center rounded border border-zinc-200 text-zinc-600 hover:bg-zinc-100 cursor-pointer"
             title="Zoom in"
           >
             <ZoomIn className="h-3.5 w-3.5" />

@@ -22,7 +22,11 @@ export async function transcribeAudioWithDeepgram(params: {
   }
 
   const query = new URLSearchParams({
-    model: "nova-2",
+    model: params.autoDetectLanguage
+      ? "nova-3"
+      : params.language === "ta"
+        ? "nova-3-general"
+        : "nova-2",
     smart_format: "true",
     punctuate: "true",
     diarize: "true",
@@ -30,7 +34,7 @@ export async function transcribeAudioWithDeepgram(params: {
   });
 
   if (params.autoDetectLanguage) {
-    query.set("detect_language", "true");
+    query.set("language", "multi");
   } else if (params.language) {
     query.set("language", params.language);
   }
@@ -82,7 +86,9 @@ export async function transcribeAudioWithDeepgram(params: {
   return {
     requestId: data?.metadata?.request_id ?? null,
     detectedLanguage:
-      channel?.detected_language ?? params.language ?? "en",
+      alternative?.languages?.[0] ??
+      channel?.detected_language ??
+      (params.autoDetectLanguage ? "unknown" : params.language ?? "en"),
     confidence: Number((alternative?.confidence ?? 0).toFixed(3)),
     durationSeconds: Number((data?.metadata?.duration ?? 0).toFixed(2)),
     words,

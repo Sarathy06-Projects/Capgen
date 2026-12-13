@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { AppShell } from "@/components/app-shell";
 import type { PlanEntitlements } from "@/lib/plans";
+import { formatPlanPrice } from "@/components/pricing/pricing-section";
 import { Check, Loader2, AlertCircle, Sparkles, CheckCircle2 } from "lucide-react";
 
 interface BillingSummary {
@@ -161,7 +162,7 @@ export default function BillingPage() {
       }
 
       if (data.checkoutUrl) {
-        window.location.href = data.checkoutUrl;
+        window.location.assign(data.checkoutUrl);
         return;
       }
 
@@ -324,14 +325,12 @@ export default function BillingPage() {
                       </p>
                       <div className="mt-4 flex items-baseline gap-1.5">
                         <span className="text-3xl font-semibold text-zinc-900">
-                          ${plan.monthlyPriceUsd}
+                          {formatPlanPrice(
+                            plan,
+                            paymentProvider === "razorpay" ? "INR" : "USD"
+                          )}
                         </span>
                         <span className="text-xs text-zinc-500">/ month</span>
-                        {plan.monthlyPriceInrPaise > 0 && (
-                          <span className="text-xs text-zinc-400">
-                            (₹{Math.round(plan.monthlyPriceInrPaise / 100)})
-                          </span>
-                        )}
                       </div>
 
                       <ul className="mt-5 space-y-2">

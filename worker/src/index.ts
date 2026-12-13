@@ -13,10 +13,15 @@ import {
   renderCaptionedVideo,
 } from "./ffmpeg";
 import { transcribeAudioWithDeepgram } from "./deepgram";
-import { downloadFromR2, uploadToR2 } from "./r2";
+import { deleteFromR2, downloadFromR2, uploadToR2 } from "./r2";
 import { groupWordsIntoCaptions } from "../../src/lib/caption-engine/grouper";
 import { generateAssSubtitle } from "../../src/lib/caption-engine/ass-generator";
 import { getDefaultCaptionConfig } from "../../src/lib/caption-engine/presets";
+import { getPlanEntitlements } from "../../src/lib/plans";
+import {
+  isSourceVideoExpired,
+  SOURCE_VIDEO_RETENTION_MS,
+} from "../../src/lib/video-retention";
 import type {
   CaptionGroupData,
   CaptionStyleConfig,
@@ -34,12 +39,66 @@ const POLL_INTERVAL_MS = Number(process.env.WORKER_POLL_INTERVAL_MS || 3000);
 const CONCURRENCY = Math.max(1, Number(process.env.WORKER_CONCURRENCY || 2));
 
 let activeJobs = 0;
+let sourceCleanupRunning = false;
 
 function getPeriodKey(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(
     2,
     "0"
   )}`;
+}
+
+async function reserveTranscriptionUsage(userId: string, durationSeconds: number) {
+  const subscription = await prisma.subscription.findUnique({ where: { userId } });
+  const now = new Date();
+  const active =
+    subscription &&
+    (subscription.status === "ACTIVE" || subscription.status === "TRIALING") &&
+    (!subscription.currentPeriodEnd || subscription.currentPeriodEnd > now);
+  const entitlements = getPlanEntitlements(active ? subscription.planTier : "FREE");
+  if (durationSeconds > entitlements.maxVideoDurationSeconds) {
+    throw new Error(
+      `Video duration exceeds your ${entitlements.name} plan limit of ${Math.round(entitlements.maxVideoDurationSeconds / 60)} minutes.`
+    );
+  }
+
+  const minutes = Math.max(0.1, Number((durationSeconds / 60).toFixed(2)));
+  const periodKey = getPeriodKey();
+  await prisma.usageRecord.upsert({
+    where: { userId_periodKey: { userId, periodKey } },
+    create: { userId, periodKey },
+    update: {},
+  });
+  const reserved = await prisma.usageRecord.updateMany({
+    where: {
+      userId,
+      periodKey,
+      transcriptionMinutes: {
+        lte: entitlements.monthlyTranscriptionMinutes - minutes,
+      },
+    },
+    data: { transcriptionMinutes: { increment: minutes } },
+  });
+  if (reserved.count === 0) {
+    throw new Error(
+      `This video exceeds your remaining monthly transcription allowance on the ${entitlements.name} plan.`
+    );
+  }
+  return { minutes, periodKey };
+}
+
+async function releaseTranscriptionUsage(
+  userId: string,
+  reservation: { minutes: number; periodKey: string }
+) {
+  await prisma.usageRecord.updateMany({
+    where: {
+      userId,
+      periodKey: reservation.periodKey,
+      transcriptionMinutes: { gte: reservation.minutes },
+    },
+    data: { transcriptionMinutes: { decrement: reservation.minutes } },
+  });
 }
 
 async function ensureDir(dirPath: string): Promise<void> {
@@ -78,17 +137,50 @@ async function claimNextTranscriptionJob() {
     where: { id: candidate.id },
     include: {
       project: {
-        include: { captionConfiguration: true },
+        include: {
+          captionConfiguration: true,
+          mediaAssets: {
+            where: { type: "ORIGINAL_VIDEO" },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
+        },
       },
     },
   });
 }
 
 async function claimNextRenderJob() {
-  const candidate = await prisma.renderJob.findFirst({
+  const pendingJobs = await prisma.renderJob.findMany({
     where: { status: "pending" },
     orderBy: { createdAt: "asc" },
+    take: 100,
+    include: {
+      user: {
+        select: {
+          subscription: {
+            select: { planTier: true, status: true, currentPeriodEnd: true },
+          },
+        },
+      },
+    },
   });
+  const now = new Date();
+  const priorityRank = (job: (typeof pendingJobs)[number]) => {
+    const subscription = job.user.subscription;
+    const active =
+      subscription &&
+      (subscription.status === "ACTIVE" || subscription.status === "TRIALING") &&
+      (!subscription.currentPeriodEnd || subscription.currentPeriodEnd > now);
+    if (!active) return 0;
+    const entitlements = getPlanEntitlements(subscription.planTier);
+    if (!entitlements.priorityQueue) return 0;
+    return subscription.planTier === "AGENCY" ? 2 : 1;
+  };
+  const candidate = pendingJobs.sort(
+    (a, b) => priorityRank(b) - priorityRank(a) ||
+      a.createdAt.getTime() - b.createdAt.getTime()
+  )[0];
   if (!candidate) return null;
 
   const claimed = await prisma.renderJob.updateMany({
@@ -110,6 +202,11 @@ async function claimNextRenderJob() {
         include: {
           captionConfiguration: true,
           captionGroups: { orderBy: { groupIndex: "asc" } },
+          mediaAssets: {
+            where: { type: "ORIGINAL_VIDEO" },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
         },
       },
     },
@@ -121,11 +218,21 @@ async function processTranscriptionJob(
 ) {
   const workDir = path.join(TEMP_ROOT, `tx-${job.id}`);
   await ensureDir(workDir);
+  let usageReservation: { minutes: number; periodKey: string } | null = null;
 
   try {
     const project = job.project;
     if (!project.originalVideoKey) {
       throw new Error("Project has no originalVideoKey.");
+    }
+    const originalVideoAsset = project.mediaAssets.find(
+      (asset) => asset.r2Key === project.originalVideoKey
+    );
+    if (
+      originalVideoAsset &&
+      isSourceVideoExpired(originalVideoAsset.createdAt)
+    ) {
+      throw new Error("The original video expired and was removed after 6 hours.");
     }
 
     const videoPath = path.join(workDir, "input_video.mp4");
@@ -191,6 +298,11 @@ async function processTranscriptionJob(
       });
       return;
     }
+
+    usageReservation = await reserveTranscriptionUsage(
+      project.userId,
+      meta.duration
+    );
 
     await prisma.transcriptionJob.update({
       where: { id: job.id },
@@ -290,21 +402,15 @@ async function processTranscriptionJob(
       });
     });
 
-    // Record usage minutes
-    const periodKey = getPeriodKey();
-    const mins = Math.max(0.1, Number((meta.duration / 60).toFixed(2)));
-    await prisma.usageRecord.upsert({
-      where: { userId_periodKey: { userId: project.userId, periodKey } },
-      create: { userId: project.userId, periodKey, transcriptionMinutes: mins },
-      update: { transcriptionMinutes: { increment: mins } },
-    });
-
     console.log(
       `[worker] TranscriptionJob ${job.id} completed (${dg.words.length} words, ${groups.length} groups).`
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Transcription failed";
     console.error(`[worker] TranscriptionJob ${job.id} failed:`, message);
+    if (usageReservation) {
+      await releaseTranscriptionUsage(job.userId, usageReservation);
+    }
 
     const canRetry = job.attempts < job.maxAttempts;
     await prisma.$transaction([
@@ -342,6 +448,15 @@ async function processRenderJob(
     const project = job.project;
     if (!project.originalVideoKey) {
       throw new Error("Project has no original video.");
+    }
+    const originalVideoAsset = project.mediaAssets.find(
+      (asset) => asset.r2Key === project.originalVideoKey
+    );
+    if (
+      originalVideoAsset &&
+      isSourceVideoExpired(originalVideoAsset.createdAt)
+    ) {
+      throw new Error("The original video expired and was removed after 6 hours.");
     }
 
     const inputPath = path.join(workDir, "input.mp4");
@@ -414,7 +529,7 @@ async function processRenderJob(
       contentType: "video/mp4",
     });
 
-    await prisma.$transaction(async (tx) => {
+    const hadReservedExport = await prisma.$transaction(async (tx) => {
       await tx.renderJob.update({
         where: { id: job.id },
         data: {
@@ -426,17 +541,27 @@ async function processRenderJob(
         },
       });
 
-      await tx.exportRecord.create({
-        data: {
-          projectId: project.id,
-          renderJobId: job.id,
-          userId: project.userId,
-          format: "MP4",
-          resolution: job.resolution,
-          r2Key: outputKey,
-          sizeBytes: BigInt(sizeBytes),
-        },
+      const exportReservation = await tx.exportRecord.findFirst({
+        where: { renderJobId: job.id, userId: project.userId },
       });
+      if (exportReservation) {
+        await tx.exportRecord.update({
+          where: { id: exportReservation.id },
+          data: { r2Key: outputKey, sizeBytes: BigInt(sizeBytes) },
+        });
+      } else {
+        await tx.exportRecord.create({
+          data: {
+            projectId: project.id,
+            renderJobId: job.id,
+            userId: project.userId,
+            format: "MP4",
+            resolution: job.resolution,
+            r2Key: outputKey,
+            sizeBytes: BigInt(sizeBytes),
+          },
+        });
+      }
 
       await tx.mediaAsset.create({
         data: {
@@ -455,14 +580,17 @@ async function processRenderJob(
         where: { id: project.id },
         data: { status: "completed" },
       });
+      return Boolean(exportReservation);
     });
 
-    const periodKey = getPeriodKey();
-    await prisma.usageRecord.upsert({
-      where: { userId_periodKey: { userId: project.userId, periodKey } },
-      create: { userId: project.userId, periodKey, exportsCount: 1 },
-      update: { exportsCount: { increment: 1 } },
-    });
+    if (!hadReservedExport) {
+      const periodKey = getPeriodKey();
+      await prisma.usageRecord.upsert({
+        where: { userId_periodKey: { userId: project.userId, periodKey } },
+        create: { userId: project.userId, periodKey, exportsCount: 1 },
+        update: { exportsCount: { increment: 1 } },
+      });
+    }
 
     console.log(
       `[worker] RenderJob ${job.id} completed (${sizeBytes} bytes).`
@@ -477,8 +605,8 @@ async function processRenderJob(
     console.error(`[worker] RenderJob ${job.id} failed:`, message);
     const canRetry = job.attempts < job.maxAttempts;
 
-    await prisma.$transaction([
-      prisma.renderJob.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.renderJob.update({
         where: { id: job.id },
         data: {
           status: canRetry ? "pending" : "failed",
@@ -486,16 +614,29 @@ async function processRenderJob(
           lockedAt: null,
           lockedBy: null,
         },
-      }),
-      ...(!canRetry
-        ? [
-            prisma.project.update({
-              where: { id: job.projectId },
-              data: { status: "ready_for_editing", errorMessage: message },
-            }),
-          ]
-        : []),
-    ]);
+      });
+      if (!canRetry) {
+        const reservation = await tx.exportRecord.findFirst({
+          where: { renderJobId: job.id, userId: job.userId, r2Key: null },
+          select: { id: true, createdAt: true },
+        });
+        if (reservation) {
+          await tx.exportRecord.delete({ where: { id: reservation.id } });
+          await tx.usageRecord.updateMany({
+            where: {
+              userId: job.userId,
+              periodKey: getPeriodKey(reservation.createdAt),
+              exportsCount: { gt: 0 },
+            },
+            data: { exportsCount: { decrement: 1 } },
+          });
+        }
+        await tx.project.update({
+          where: { id: job.projectId },
+          data: { status: "ready_for_editing", errorMessage: message },
+        });
+      }
+    });
   } finally {
     await cleanupDir(workDir);
   }
@@ -511,6 +652,97 @@ async function recoverStaleLocks() {
     where: { status: "running", lockedAt: { lt: cutoff } },
     data: { status: "pending", lockedAt: null, lockedBy: null },
   });
+}
+
+async function cleanupExpiredSourceVideos() {
+  if (sourceCleanupRunning) return;
+  sourceCleanupRunning = true;
+
+  try {
+    const expirationCutoff = new Date(Date.now() - SOURCE_VIDEO_RETENTION_MS);
+    const expiredAssets = await prisma.mediaAsset.findMany({
+      where: {
+        type: "ORIGINAL_VIDEO",
+        createdAt: { lte: expirationCutoff },
+        project: { is: { originalVideoKey: { not: null } } },
+      },
+      orderBy: { createdAt: "asc" },
+      take: 100,
+      select: {
+        r2Key: true,
+        mimeType: true,
+        sizeBytes: true,
+        duration: true,
+        width: true,
+        height: true,
+        createdAt: true,
+        project: { select: { originalVideoKey: true } },
+      },
+    });
+
+    const oldestAssetByKey = new Map<string, (typeof expiredAssets)[number]>();
+    for (const asset of expiredAssets) {
+      if (asset.project.originalVideoKey !== asset.r2Key) continue;
+      if (!oldestAssetByKey.has(asset.r2Key)) {
+        oldestAssetByKey.set(asset.r2Key, asset);
+      }
+    }
+
+    for (const [r2Key, asset] of oldestAssetByKey) {
+      try {
+        await deleteFromR2(r2Key);
+
+        const references = await prisma.project.findMany({
+          where: { originalVideoKey: r2Key },
+          select: {
+            id: true,
+            fileSize: true,
+            mediaAssets: {
+              where: { type: "ORIGINAL_VIDEO", r2Key },
+              select: { id: true },
+            },
+          },
+        });
+        if (references.length === 0) continue;
+
+        const missingMarkers = references.filter(
+          (project) => project.mediaAssets.length === 0
+        );
+        await prisma.$transaction(async (tx) => {
+          if (missingMarkers.length > 0) {
+            await tx.mediaAsset.createMany({
+              data: missingMarkers.map((project) => ({
+                projectId: project.id,
+                type: "ORIGINAL_VIDEO",
+                r2Key,
+                mimeType: asset.mimeType,
+                sizeBytes: project.fileSize ?? asset.sizeBytes,
+                duration: asset.duration,
+                width: asset.width,
+                height: asset.height,
+                createdAt: asset.createdAt,
+              })),
+            });
+          }
+
+          await tx.project.updateMany({
+            where: { originalVideoKey: r2Key },
+            data: { originalVideoKey: null, fileSize: BigInt(0) },
+          });
+        });
+
+        console.log(
+          `[worker] Source video expired and deleted for ${references.length} project(s).`
+        );
+      } catch (err) {
+        console.error(`[worker] Source video cleanup failed for ${r2Key}:`, err);
+      }
+    }
+  } catch (err) {
+    console.error("[worker] Source video expiration scan failed:", err);
+  } finally {
+    sourceCleanupRunning = false;
+  }
 }
 
 async function pollOnce() {
@@ -588,6 +820,8 @@ async function main() {
   );
   setInterval(pollOnce, POLL_INTERVAL_MS);
   setInterval(recoverStaleLocks, 60_000);
+  void cleanupExpiredSourceVideos();
+  setInterval(cleanupExpiredSourceVideos, 60_000);
 }
 
 main().catch((err) => {

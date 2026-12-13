@@ -3,9 +3,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireSessionUser } from "@/lib/auth";
 import { createSignedDownloadUrl, deleteR2Object, isR2Configured } from "@/lib/r2";
-import { adjustStorageUsage } from "@/lib/entitlements";
 import { serializeProject, bigIntToNumber } from "@/lib/serialization";
 import { runInstantTranscription } from "@/lib/instant-transcribe";
+import { getUserEntitlementSummary } from "@/lib/entitlements";
+import { CAPTION_PRESETS } from "@/lib/caption-engine";
+import { getSourceVideoExpiresAt, isSourceVideoExpired } from "@/lib/video-retention";
 
 const patchProjectSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
@@ -67,6 +69,11 @@ export async function GET(
       transcriptionJobs: { orderBy: { createdAt: "desc" }, take: 5 },
       renderJobs: { orderBy: { createdAt: "desc" }, take: 10 },
       exports: { orderBy: { createdAt: "desc" }, take: 20 },
+      mediaAssets: {
+        where: { type: "ORIGINAL_VIDEO" },
+        orderBy: { createdAt: "asc" },
+        take: 1,
+      },
     },
   });
 
@@ -76,8 +83,15 @@ export async function GET(
 
   let videoUrl: string | null = null;
   let thumbnailUrl: string | null = null;
+  const originalVideoUploadedAt = project.mediaAssets[0]?.createdAt ?? null;
+  const sourceVideoExpiresAt = originalVideoUploadedAt
+    ? getSourceVideoExpiresAt(originalVideoUploadedAt).toISOString()
+    : null;
+  const sourceVideoExpired = originalVideoUploadedAt
+    ? isSourceVideoExpired(originalVideoUploadedAt)
+    : false;
 
-  if (isR2Configured()) {
+  if (isR2Configured() && !sourceVideoExpired) {
     if (project.originalVideoKey) {
       try {
         videoUrl = await createSignedDownloadUrl({
@@ -100,9 +114,13 @@ export async function GET(
     }
   }
 
+  const { mediaAssets, ...projectData } = project;
+  void mediaAssets;
+
   return NextResponse.json({
     project: {
-      ...serializeProject(project),
+      ...serializeProject(projectData),
+      sourceVideoExpiresAt,
       videoUrl,
       thumbnailUrl,
       renderJobs: project.renderJobs.map((r) => ({
@@ -146,6 +164,22 @@ export async function PATCH(
 
     const { title, activePresetId, configJson, captionGroups, createRevision } =
       parsed.data;
+
+    const presetFromConfig =
+      configJson && typeof configJson.presetId === "string"
+        ? configJson.presetId
+        : undefined;
+    const requestedPresetId = activePresetId ?? presetFromConfig;
+    const requestedPreset = CAPTION_PRESETS.find(
+      (preset) => preset.slug === requestedPresetId
+    );
+    const entitlementSummary = await getUserEntitlementSummary(user.id);
+    if (requestedPreset?.isPro && !entitlementSummary.entitlements.allowAllPresets) {
+      return NextResponse.json(
+        { error: "This caption preset requires Creator Pro or Studio & Agency." },
+        { status: 403 }
+      );
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       const nextVersion = existing.version + 1;
@@ -282,15 +316,39 @@ export async function DELETE(
     if (exp.r2Key) keysToDelete.add(exp.r2Key);
   }
 
-  await Promise.allSettled(
-    Array.from(keysToDelete).map((key) => deleteR2Object(key))
+  const keysInUse = keysToDelete.size
+    ? await prisma.project.findMany({
+        where: {
+          userId: user.id,
+          id: { not: projectId },
+          OR: [
+            { originalVideoKey: { in: Array.from(keysToDelete) } },
+            { thumbnailKey: { in: Array.from(keysToDelete) } },
+            { audioKey: { in: Array.from(keysToDelete) } },
+          ],
+        },
+        select: {
+          originalVideoKey: true,
+          thumbnailKey: true,
+          audioKey: true,
+        },
+      })
+    : [];
+  const referencedKeys = new Set(
+    keysInUse.flatMap((other) =>
+      [other.originalVideoKey, other.thumbnailKey, other.audioKey].filter(
+        (key): key is string => Boolean(key)
+      )
+    )
   );
 
-  const freedBytes = Number(project.fileSize ?? BigInt(0));
+  await Promise.allSettled(
+    Array.from(keysToDelete)
+      .filter((key) => !referencedKeys.has(key))
+      .map((key) => deleteR2Object(key))
+  );
+
   await prisma.project.delete({ where: { id: projectId } });
-  if (freedBytes > 0) {
-    await adjustStorageUsage(user.id, -freedBytes);
-  }
 
   return NextResponse.json({ deleted: true });
 }

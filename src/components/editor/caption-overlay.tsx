@@ -142,7 +142,7 @@ export function CaptionOverlay({
     >
       <div
         style={{
-          fontFamily: config.fontFamily,
+          fontFamily: `${config.fontFamily}, "Noto Sans Tamil", "Nirmala UI", sans-serif`,
           fontSize: `${fontSizePx}px`,
           fontWeight: config.fontWeight,
           fontStyle: config.italic ? "italic" : "normal",

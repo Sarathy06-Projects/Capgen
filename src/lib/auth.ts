@@ -117,7 +117,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           select: {
             role: true,
             email: true,
-            subscription: { select: { planTier: true, status: true } },
+            subscription: {
+              select: { planTier: true, status: true, currentPeriodEnd: true },
+            },
           },
         });
         if (dbUser) {
@@ -133,7 +135,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           const subActive =
             dbUser.subscription?.status === "ACTIVE" ||
             dbUser.subscription?.status === "TRIALING";
+          const withinPaidPeriod =
+            !dbUser.subscription?.currentPeriodEnd ||
+            dbUser.subscription.currentPeriodEnd > new Date();
           token.planTier = subActive
+            && withinPaidPeriod
             ? dbUser.subscription?.planTier ?? "FREE"
             : "FREE";
         }
