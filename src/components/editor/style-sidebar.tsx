@@ -125,7 +125,7 @@ export function StyleSidebar({
           <>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                20 Caption Presets
+                {CAPTION_PRESETS.length} Caption Presets
               </span>
               <button
                 type="button"
@@ -440,6 +440,51 @@ export function StyleSidebar({
             )}
 
             <div className="pt-2 border-t border-zinc-100 space-y-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Advanced effects</p>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  ["Outline Color", "outlineColor"],
+                  ["Shadow Color", "shadowColor"],
+                  ["Glow Color", "glowColor"],
+                ] as const).map(([label, key]) => (
+                  <div key={key}>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">{label}</label>
+                    <input
+                      type="color"
+                      value={config[key]}
+                      onChange={(e) => update({ [key]: e.target.value })}
+                      className="h-8 w-full rounded border border-zinc-200 cursor-pointer"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {config.backgroundMode !== "none" && (
+                <>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="font-medium text-zinc-700">Corner Radius</span>
+                      <span className="text-zinc-500">{config.backgroundRadius}px</span>
+                    </div>
+                    <input type="range" min={0} max={36} value={config.backgroundRadius} onChange={(e) => update({ backgroundRadius: Number(e.target.value) })} className="w-full accent-indigo-600" />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="font-medium text-zinc-700">Horizontal Padding</span>
+                      <span className="text-zinc-500">{config.backgroundPaddingX}px</span>
+                    </div>
+                    <input type="range" min={0} max={48} value={config.backgroundPaddingX} onChange={(e) => update({ backgroundPaddingX: Number(e.target.value) })} className="w-full accent-indigo-600" />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="font-medium text-zinc-700">Vertical Padding</span>
+                      <span className="text-zinc-500">{config.backgroundPaddingY}px</span>
+                    </div>
+                    <input type="range" min={0} max={32} value={config.backgroundPaddingY} onChange={(e) => update({ backgroundPaddingY: Number(e.target.value) })} className="w-full accent-indigo-600" />
+                  </div>
+                </>
+              )}
+
               <div>
                 <div className="flex justify-between text-xs mb-1">
                   <span className="font-medium text-zinc-700">Outline Width</span>

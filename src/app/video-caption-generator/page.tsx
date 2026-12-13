@@ -5,7 +5,7 @@ import { SeoLandingTemplate } from "@/components/seo/landing-template";
 export const metadata: Metadata = buildSeoMetadata({
   title: "Video Caption Generator – Animated Captions for Reels, Shorts & YouTube",
   description:
-    "Add animated captions to 9:16, 16:9, 1:1, and 4:5 videos online. Choose from 20 caption presets and 11 word-synced animations with live 60fps preview.",
+    "Add animated captions to 9:16, 16:9, 1:1, and 4:5 videos online. Choose from 25 caption presets and 11 word-synced animations with live 60fps preview.",
   path: "/video-caption-generator",
 });
 
@@ -17,7 +17,7 @@ export default function VideoCaptionGeneratorPage() {
       h1="Video Caption Generator with Animated Creator Presets"
       intro="Design retention-focused, animated captions for Instagram Reels, TikTok, YouTube Shorts, and widescreen podcasts without learning complex video editing timelines."
       schemaName="CapGen Video Caption Generator"
-      schemaDescription="Online video caption generator with 20 presets, 11 word-synced animations, live 60fps preview, and aspect-ratio-safe rendering."
+      schemaDescription="Online video caption generator with 25 presets, 11 word-synced animations, live 60fps preview, and aspect-ratio-safe rendering."
       workflowTitle="Built for Short-Form & Long-Form Video Creators"
       workflowSteps={[
         {
@@ -26,7 +26,7 @@ export default function VideoCaptionGeneratorPage() {
             "Supports 9:16 vertical, 16:9 landscape, 1:1 square, and 4:5 social feeds. Safe-area margins keep captions clear of platform UI.",
         },
         {
-          title: "Pick From 20 Presets & 11 Animations",
+          title: "Pick From 25 Presets & 11 Animations",
           detail:
             "Switch between Classic, Bold Creator, Karaoke Highlight, Word Pop, Bounce, Neon, Retro, or Cinematic—each with real ASS animation tags.",
         },
@@ -88,3 +88,4 @@ export default function VideoCaptionGeneratorPage() {
     />
   );
 }
+
